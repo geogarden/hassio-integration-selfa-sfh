@@ -51,6 +51,7 @@ def test_projection_and_advice():
 
 def test_energa_registry(monkeypatch):
     from types import SimpleNamespace
+
     from custom_components.selfa_sfh import market
     entries, states = {}, {}
 
