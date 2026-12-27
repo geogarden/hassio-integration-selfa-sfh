@@ -34,10 +34,10 @@ class Gateway:
 
     async def close(self):
         self.server.close()
-        await self.server.wait_closed()
         for writer in list(self.writers):
             writer.close()
             await writer.wait_closed()
+        await self.server.wait_closed()
 
     async def handle(self, reader, writer):
         self.writers.add(writer)
