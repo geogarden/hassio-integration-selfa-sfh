@@ -14,7 +14,7 @@ from .planner import energy
 
 def operator(hass, options):
     groups = {}
-    for entry in er.async_get(hass).entities.values():
+    for entry in getattr(er.async_get(hass), "entities", {}).values():
         if entry.platform != "energa_mobile" or entry.disabled_by is not None:
             continue
         for key in ("total_plus_live", "total_minus_live", "import_1_price", "import_2_price"):
