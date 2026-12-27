@@ -30,4 +30,6 @@ def test_charts():
     assert step(27, 8, 2, 20.1, 20)["saving"] == 0.0649
     card = yaml.safe_load(Path("Selfa-wykresy.yaml").read_text())
     ids = {e["entity"] for c in card["cards"] for e in c["entities"]}
-    assert ids == {"sensor.selfa_chart_" + key for key in result}
+    assert {i for i in ids if "chart_" in i} == {"sensor.selfa_chart_" + key for key in result}
+    from custom_components.selfa_sfh.billing import FINANCE
+    assert ids <= {"sensor.selfa_fin_" + k for k in FINANCE} | {"sensor.selfa_chart_" + k for k in result}

@@ -152,6 +152,15 @@ class SelfaOptionsFlow(config_entries.OptionsFlow):
         )
         schema = schema.extend({
             vol.Required("control_power_limit_kw", default=data.get("control_power_limit_kw", 0)): vol.All(vol.Coerce(float), vol.Range(min=0, max=327.67)),
+            vol.Optional("pse_enabled", default=data.get("pse_enabled", False)): bool,
+            vol.Optional("energa_prices", default=data.get("energa_prices", False)): bool,
+            vol.Optional("gross_high", default=data.get("gross_high", 1.299)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
+            vol.Optional("gross_low", default=data.get("gross_low", 0.649)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
+            vol.Optional("active_high", default=data.get("active_high", 0.751161)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
+            vol.Optional("active_low", default=data.get("active_low", 0.49077)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
+            vol.Optional("fixed_fee", default=data.get("fixed_fee", 0.0)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
+            vol.Optional("opening_credit", default=data.get("opening_credit", 0.0)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
+            vol.Optional("credit_month", default=data.get("credit_month", '')): vol.Any("", vol.Match(r"^[0-9]{4}-(0[1-9]|1[0-2])$")),
             vol.Required("whole_house_backup", default=data.get("whole_house_backup", False)): bool,
             vol.Required("service_controls", default=data.get("service_controls", False)): bool,
             vol.Required("ems_controls", default=data.get("ems_controls", False)): bool,

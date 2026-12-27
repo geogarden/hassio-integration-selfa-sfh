@@ -78,7 +78,7 @@ def recommend(now, db, forecasts, soc, reserve=0.20):
     future = profile(rows, work(tomorrow))
     current = profile(rows, work(today))
     out = dict(forecasts, days=len(rows), correction=round(factor * 100, 1),
-               predicted=round(sum(future), 2), pairs=len(pairs),
+               predicted=round(sum(future), 2), pairs=len(pairs), current_hourly=current,
                hourly=[round(x, 3) for x in future])
     for n in (7, 14):
         values = [sum(row[2]) for row in rows if row[0] <= n]

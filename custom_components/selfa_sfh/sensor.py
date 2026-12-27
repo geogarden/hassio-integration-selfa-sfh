@@ -6,6 +6,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.util import dt as dt_util
 
+from .billing import FINANCE
 from .chart_data import house_data, readings
 from .const import BATTERY_STATES, WORK_STATES
 from .controls import CONTROLS
@@ -109,6 +110,10 @@ class PlanSensor(SelfaEntity, SensorEntity):
         self.metric = metric
         self._attr_translation_key = None
         self._attr_name, self._attr_native_unit_of_measurement = METRICS[metric]
+        if metric in FINANCE:
+            self.entity_id = "sensor.selfa_fin_" + metric
+            if self._attr_native_unit_of_measurement:
+                self._attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
     def native_value(self):

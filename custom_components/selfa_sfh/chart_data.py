@@ -16,7 +16,7 @@ def rate(at):
     return HIGH if peak and work(at.date()) else LOW
 
 
-def update_cost(db, now, data):
+def update_cost(db, now, data, prices=(HIGH, LOW)):
     """Integrate actual counter differences, allowing negative savings."""
     home, grid = data.get("total_load"), data.get("total_purch_grid")
     if not all(isinstance(v, (int, float)) and isfinite(v) and v > 0 for v in (home, grid)):
@@ -36,7 +36,7 @@ def update_cost(db, now, data):
     if age <= 0 or age > 600 or min(dh, dg) < 0 or max(dh, dg) > 50 * age / 3600 + 0.21:
         ledger["gaps"] += 1
         return True
-    price = rate(datetime.fromtimestamp((ts + old[0]) / 2, ZONE))
+    price = prices[int(rate(datetime.fromtimestamp((ts + old[0]) / 2, ZONE)) == LOW)]
     ledger["base"] += dh * price
     ledger["bill"] += dg * price
     return True

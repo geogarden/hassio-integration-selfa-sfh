@@ -6,6 +6,8 @@ from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 
 from .chart_data import house_data, update_cost
+from .billing import FINANCE
+from .market import Market
 from .planner import energy, recommend, record
 
 ZONE = ZoneInfo("Europe/Warsaw")
@@ -14,6 +16,7 @@ FLAGS = {"weather": ("Automatyka pogodowa", False),
          "learning": ("Samouczenie", True),
          "observation": ("Tryb obserwacji", True)}
 METRICS = {
+    **FINANCE,
     "today": ("Prognoza PV dzisiaj", "kWh"),
     "tomorrow": ("Prognoza PV jutro", "kWh"),
     "remaining": ("Prognoza PV pozostała", "kWh"),
@@ -54,6 +57,8 @@ class Observation:
 
     async def start(self):
         self.db = await self.store.async_load() or {}
+        self.market = Market(self)
+        self.market.start()
         self.refresh()
         self.coordinator.entry.async_on_unload(self.coordinator.async_add_listener(self.refresh))
 
@@ -67,14 +72,17 @@ class Observation:
         self.minute = minute if c.last_update_success else None
         data = (c.data or {}) if c.last_update_success else {}
         data = house_data(data, self.backup)
-        if update_cost(self.db, now, data):
-            self.store.async_delay_save(lambda: self.db, 10)
         forecasts = {key: forecast(self.hass, suffix, now) for key, suffix in FORECASTS.items()}
         if now.minute < 5 or (now.hour == 21 and now.minute >= 55):
             record(self.db, now, data.get("total_load"), data.get("total_pv_gen"), forecasts["tomorrow"])
             self.store.async_delay_save(lambda: self.db, 5)
         self.values = recommend(now, self.db, forecasts, data.get("soc"),
                                 data.get("setting_52503") if data.get("setting_52502") == 1 else None)
+
+        prices, extra = self.market.refresh(now, data, self.values)
+        self.values.update(extra)
+        update_cost(self.db, now, data, prices)
+        self.store.async_delay_save(lambda: self.db, 5)
 
     async def set_flag(self, key, value):
         self.db[key] = value

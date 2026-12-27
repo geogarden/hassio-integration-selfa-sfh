@@ -40,3 +40,40 @@ cards:
         name: Naładowanie
       - entity: sensor.selfa_chart_battery
         name: Moc (+ ładowanie / − rozładowanie)
+  - type: entities
+    title: G12w • szacunki za pełne godziny
+    entities:
+      - entity: sensor.selfa_fin_energa
+      - entity: sensor.selfa_fin_pse
+      - entity: sensor.selfa_fin_advice
+      - entity: sensor.selfa_fin_hours
+      - entity: sensor.selfa_fin_missing
+      - entity: sensor.selfa_fin_unpriced
+      - entity: sensor.selfa_fin_peak
+      - entity: sensor.selfa_fin_offpeak
+      - entity: sensor.selfa_fin_export
+      - entity: sensor.selfa_fin_today_cost
+      - entity: sensor.selfa_fin_month_cost
+      - entity: sensor.selfa_fin_deposit
+      - entity: sensor.selfa_fin_estimate
+  - type: history-graph
+    title: Cena sprzedaży RCE • PLN/MWh
+    hours_to_show: 48
+    entities:
+      - entity: sensor.selfa_fin_rce
+  - type: history-graph
+    title: Koszty i wartość oddania • miesiąc narastająco (zł)
+    hours_to_show: 744
+    entities:
+      - entity: sensor.selfa_fin_month_cost
+        name: Pobór
+      - entity: sensor.selfa_fin_credit
+        name: Oddanie × 1,23
+  - type: history-graph
+    title: Zmiana kosztu poboru • szacunek (zł)
+    hours_to_show: 168
+    entities:
+      - entity: sensor.selfa_fin_bat_saved
+        name: Magazyn
+      - entity: sensor.selfa_fin_pv_saved
+        name: PV
