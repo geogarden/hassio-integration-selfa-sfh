@@ -670,6 +670,7 @@
         "state": {
           "general": "General",
           "economic": "Economic",
+          "tou": "ToU",
           "ups": "Ups",
           "off_grid": "Off Grid",
           "ems_ac": "Ems Ac",

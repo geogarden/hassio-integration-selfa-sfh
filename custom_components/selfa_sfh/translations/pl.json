@@ -670,6 +670,7 @@
         "state": {
           "general": "Ogólny — autokonsumpcja",
           "economic": "Ekonomiczny",
+          "tou": "ToU",
           "ups": "UPS",
           "off_grid": "Off-grid",
           "ems_ac": "EMS — moc AC",

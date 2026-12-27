@@ -72,7 +72,7 @@ def select(key, address, name, choices, advanced=False):
 
 CONTROLS = [
     select("operating_mode", 50000, "Tryb pracy", {
-        "general": 0x0101, "economic": 0x0102, "ups": 0x0103,
+        "general": 0x0101, "economic": 0x0102, "tou": 0x0400, "ups": 0x0103,
         "off_grid": 0x0200, "ems_ac": 0x0301, "ems_general": 0x0302,
         "ems_battery": 0x0303, "ems_off_grid": 0x0304,
     }),

@@ -2,7 +2,7 @@
 
 <img src="custom_components/selfa_sfh/brand/icon.png" alt="Selfa SFH" width="96">
 
-Wersja **2.2.4**. Bezpośrednie połączenie z falownikiem Selfa SFH przez
+Wersja **2.4.0**. Bezpośrednie połączenie z falownikiem Selfa SFH przez
 bramkę Ethernet/Wi-Fi ↔ RS485. ESPHome nie jest potrzebne.
 
 ```mermaid
@@ -184,7 +184,7 @@ mini: true
 
 Wariant mini ma zwarty układ z niskim paskiem domu na dole, mniejszymi odstępami i półprzezroczystymi powierzchniami. Kolory i obramowania dziedziczy z motywu Home Assistant (jasnego i ciemnego); zachowuje nadpisania `selfa-card-background` i `selfa-node-background`. Pokazuje dwa stringi PV, łączną moc i dzisiejszą energię PV, sieć, falownik, baterię oraz dom. Ukrywa nagłówek, pasek SOC i wszystkie informacje pod schematem (dodatkowe odczyty baterii, energię dzienną, tabelę faz oraz backup/EPS). Stan połączenia pozostaje w kafelku falownika. Zachowuje aktywny motyw i konfigurację `device_id`, `animate`, `grid_export_positive`. Domyślny wariant pełny pozostaje dostępny bez `mini: true`. Moc domu jest szacowana z bilansu AC również w wersji mini.
 
-Po aktualizacji do 2.2.4 uruchom ponownie Home Assistant i odśwież pulpit (Ctrl+F5).
+Po aktualizacji do 2.4.0 uruchom ponownie Home Assistant i odśwież pulpit (Ctrl+F5).
 
 
 ## Sterowanie i harmonogram — 2.3.0
@@ -195,3 +195,23 @@ Zapisy mocy wymagają podania limitu instalacji w opcjach integracji;
 ustawienia serwisowe i wybór EMS są domyślnie wyłączone.
 Wybór EMS nie zastępuje zewnętrznego sterownika EMS.
 [Pełny opis, zasady zapisu i ograniczenia](docs/CONTROLS.md).
+
+## Automatyka G12w w wersji 2.4.0
+
+Tryb pracy rozpoznaje ToU (rejestr 50000, 0x0400 zaobserwowane na SFH 8.1).
+Oddzielny przełącznik **Automatyka G12w** jest domyślnie wyłączony.
+Przed włączeniem zapisz ustawienia i sprawdź pod nadzorem, czy po ręcznym
+przejściu z ToU na ogólny i z powrotem w HA falownik zachowuje wszystkie
+przedziały oraz limity w aplikacji SELFA. Zapisy testowano w symulacji.
+
+- Od 22:00 czasu polskiego wybór zależy od następnego dnia. W dni robocze
+  działa ToU, w soboty, niedziele i polskie święta ustawowe tryb ogólny.
+  Kalendarz nie uwzględnia jednorazowych zmian ustawowych.
+- HA pamięta włączenie po restarcie i sprawdza tryb co minutę. Zapisuje
+  tylko zmianę trybu i potwierdza ją odczytem. Nie zapisuje progów SOC,
+  ustawień UPS, prądu ani przedziałów czasowych.
+- Wyłącz przełącznik przed ręczną zmianą. Zatrzymanie HA lub automatyki
+  pozostawia ostatni tryb. Wykrycie innego trybu wyłącza automatykę.
+- Atrybuty register_50000, mode, target i status pokazują odczyt, tryb,
+  cel i wynik kontroli. waiting oznacza oczekiwanie na dane, error błąd
+  komunikacji lub potwierdzenia, blocked tryb poza obsługiwanym zakresem.
