@@ -11,12 +11,14 @@ from .controls import CONTROLS
 from .entity import SelfaEntity
 from .faults import fault_attributes
 from .observation import METRICS
+from .sfh_diag import PERIOD_BASES, hhmm
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     async_add_entities(
         [SelfaRegisterSensor(coordinator, reg) for reg in coordinator.registers]
+        + [SfhDiagnostic(coordinator, key, label) for key, label in DIAGNOSTICS.items()]
         + [PlanSensor(coordinator, key) for key in METRICS]
         + [ChartSensor(coordinator, key) for key in CHARTS]
         + [
@@ -65,7 +67,7 @@ class SelfaRegisterSensor(SelfaEntity, SensorEntity):
             and (reg.address - 53007) % 7 in (5, 6)
             and isinstance(value, int)
         ):
-            attrs["time"] = f"{value >> 8:02d}:{value & 255:02d}"
+            attrs["time"] = hhmm(value)
         if reg.key in ("fault_flag1", "fault_flag2", "fault_flag3", "arm_fault_flag", "bms_error_code", "bms_warn_code"):
             attrs.update(fault_attributes(reg.key, value))
         for control in CONTROLS:
@@ -159,4 +161,50 @@ class ChartSensor(SelfaEntity, SensorEntity):
         attrs = super().extra_state_attributes
         if self.metric == "saving":
             attrs["pominiete_okresy"] = self.coordinator.observation.db.get("chart_v1", {}).get("gaps", 0)
+        return attrs
+
+
+DIAGNOSTICS = {
+    "date": "Data falownika",
+    "time": "Godzina falownika",
+    "offset": "Odchylenie zegara falownika",
+    "errors": "Rejestry z błędem odczytu",
+    **{str(base): f"Diagnostyka okresu {i}" for i, base in enumerate(PERIOD_BASES, 1)},
+}
+
+
+class SfhDiagnostic(SelfaEntity, SensorEntity):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, item, label):
+        super().__init__(coordinator, "diag_" + item)
+        self._attr_translation_key = None
+        self._attr_name = label
+        self.item = item
+        if item == "offset":
+            self._attr_native_unit_of_measurement = "s"
+
+    @property
+    def native_value(self):
+        c = self.coordinator
+        if self.item == "errors":
+            return len(c.read_errors)
+        if self.item.isdigit():
+            return c.periods.get(int(self.item), (None, {}))[0]
+        return c.clock.get(self.item)
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success and self.native_value is not None
+
+    @property
+    def extra_state_attributes(self):
+        attrs = super().extra_state_attributes
+        c = self.coordinator
+        if self.item.isdigit():
+            attrs.update(c.periods.get(int(self.item), (None, {}))[1])
+        elif self.item == "errors":
+            attrs["register_errors"] = dict(c.read_errors)
+            attrs["block_errors"] = {str(k): v[1]["block_error"] for k, v in c.periods.items()
+                                     if v[1]["block_error"] is not None}
         return attrs

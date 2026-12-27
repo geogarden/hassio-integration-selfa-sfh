@@ -29,6 +29,7 @@ from .modbus_client import (
     SelfaRegisterError,
 )
 from .registers import Register, decode_value, read_blocks
+from .sfh_diag import PERIOD_BASES, clock_snapshot, period_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,6 +61,11 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self._slow_at = 0.0
         self._bus = asyncio.Lock()
         self.last_success = None
+        self.rtc_sample = None
+        self.clock = {}
+        self.periods = {}
+        self.read_errors = {}
+        self.active_polling = True
         self._register_by_address = {reg.address: reg for reg in registers}
         self.power_limit = float(options.get("control_power_limit_kw", 0))
         self.service_controls = bool(options.get("service_controls", False))
@@ -77,13 +83,59 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             if len(group) == 1:
                 if first.key == "working_status_raw":
                     raise
+                self.read_errors[str(first.address)] = err.code
                 self.unsupported.add(first.key)
                 _LOGGER.debug("Unsupported register: %s (%s)", first.address, first.key)
             else:
                 for register in group:
                     await self._read_group([register], words)
             return
+        if first.address <= 10100 and first.address + len(values) >= 10103:
+            self.rtc_sample = dt_util.now()
         words.update({first.address + i: word for i, word in enumerate(values)})
+
+    async def async_poll_mode(self, now):
+        """Refresh only 50000. Do not reset the ordinary polling timer."""
+        if not self.active_polling or self._bus.locked() or not self.last_update_success:
+            return
+        async with self._bus:
+            try:
+                raw = (await self.client.read_registers(50000, 1))[0]
+            except (SelfaConnectionError, SelfaRegisterError, OSError) as exc:
+                self.read_errors["50000"] = getattr(exc, "code", "transport")
+                self.async_update_listeners()
+                return
+            if not self.active_polling:
+                return
+            recovered = self.read_errors.pop("50000", None)
+            key = self._register_by_address[50000].key
+            self.unsupported.discard(key)
+            self._slow_values[key] = raw
+            if recovered is None and (self.data or {}).get(key) == raw:
+                return
+            self.data = {**(self.data or {}), key: raw}
+            self.async_update_listeners()
+
+    async def _sample_periods(self, words):
+        # Keep experimental reads separate from control and write paths.
+        snapshots = {}
+        offline = False
+        for base in PERIOD_BASES:
+            error = None
+            sample = dict(words)
+            if offline:
+                error = "skipped"
+            else:
+                try:
+                    block = await self.client.read_registers(base, 7)
+                    sample.update({base + i: word for i, word in enumerate(block)})
+                except SelfaRegisterError as exc:
+                    error = exc.code
+                except (SelfaConnectionError, OSError):
+                    error = "transport"
+                    offline = True
+            snapshots[base] = period_snapshot(base, sample, error)
+        self.periods = snapshots
 
     async def _async_update_data(self) -> dict:
         async with self._bus:
@@ -96,6 +148,7 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
                 if reg.key not in self.unsupported and (not reg.slow or slow_due)
             ]
             words: dict[int, int] = {}
+            self.rtc_sample = None
             try:
                 for group in read_blocks(selected):
                     await self._read_group(group, words)
@@ -105,7 +158,10 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             values = {register.key: decode_value(register, words) for register in selected}
             if values.get("working_status_raw") is None:
                 raise UpdateFailed("No working status returned by the inverter (10105)")
+            self.clock = clock_snapshot(words, self.rtc_sample)
             if slow_due:
+                if 53006 in self._register_by_address:
+                    await self._sample_periods(words)
                 self._slow_values = {
                     reg.key: values.get(reg.key) for reg in self.registers if reg.slow
                 }
@@ -133,6 +189,7 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         """Retry unsupported optional readings on demand."""
         async with self._bus:
             self.unsupported.clear()
+            self.read_errors.clear()
             self._slow_at = 0.0
         await self.async_request_refresh()
 

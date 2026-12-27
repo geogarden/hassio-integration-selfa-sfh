@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.event import async_track_time_interval
 
 from .const import (
     CONF_PROTOCOL,
@@ -49,6 +52,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception:
         await client.disconnect()
         raise
+    entry.async_on_unload(async_track_time_interval(
+        hass, coordinator.async_poll_mode, timedelta(seconds=10)
+    ))
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
 
@@ -60,6 +66,7 @@ async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    entry.runtime_data.active_polling = False
     await entry.runtime_data.client.disconnect()
     return True
 

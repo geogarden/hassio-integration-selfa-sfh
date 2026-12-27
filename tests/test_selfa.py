@@ -254,6 +254,7 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path, backu
             gateway.words.setdefault(address, 0)
     gateway.words[10105] = 2
     gateway.words[33000] = 8750
+    gateway.words.update({10100: 0x1A0C, 10101: 0x1B12, 10102: 0x230C})
     gateway.words[30231] = 681
     gateway.words[30259] = 678
     gateway.words[31107] = 2000
@@ -270,6 +271,9 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path, backu
     plan = {state.attributes["selfa_key"]: state for state in states}
     for key in ("pv", "home", "grid", "battery", "soc", "base", "bill", "saving"):
         assert plan["chart_" + key].entity_id == "sensor.selfa_chart_" + key
+    assert plan["diag_date"].state == "2026-12-27"
+    assert plan["diag_time"].state == "18:35:12"
+    assert plan["diag_53007"].attributes["block_error"] == 2
     assert float(plan["chart_home"].state) == (0.681 if backup else 0)
     assert float(plan["chart_battery"].state) == -0.678
     assert entry.runtime_data.observation.db["chart_v1"]["last"][1] == (200 if backup else 100)
@@ -304,3 +308,39 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path, backu
     coordinator = entry.runtime_data
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert coordinator.client._client is None
+
+
+@pytest.mark.asyncio
+async def test_read_only_periods_and_fast_poll(hass, gateway):
+    regs = load_registers()
+    for reg in regs:
+        for address in range(reg.address, reg.address + reg.count):
+            gateway.words.setdefault(address, 0)
+    gateway.words.update({50000: 257, 53006: 31, 53012: 0x0600, 53013: 0x0D00})
+    for addr in range(53021, 53028):
+        gateway.words[addr] = 0
+    gateway.words.update({53024: 8193, 53026: 0x0D00, 53027: 0x0F00})
+    del gateway.words[53043]
+    bus = client(gateway)
+    coord = SelfahybridCoordinator(hass, make_entry(gateway), bus, regs)
+    try:
+        coord.async_set_updated_data(await coord._async_update_data())
+        assert coord.periods[53007][0] == "06:00–13:00"
+        assert coord.periods[53007][1]["block_error"] == 2
+        assert coord.periods[53021][0] == "13:00–15:00"
+        attrs = coord.periods[53021][1]
+        assert attrs["block_error"] is None
+        assert attrs["raw_hex"]["53024"] == "0x2001"
+        assert attrs["limit_percent"] is None
+        assert attrs["invalid_or_missing"] == [53024]
+        assert coord.read_errors["53043"] == 2
+        assert all((3, base, 7, 247) in gateway.requests for base in range(53007, 53043, 7))
+        gateway.words[50000] = 1024
+        n = len(gateway.requests)
+        await coord.async_poll_mode(None)
+        assert gateway.requests[n:] == [(3, 50000, 1, 247)]
+        assert coord.control_raw(50000) == 1024
+        assert (await coord._async_update_data())["setting_50000"] == 1024
+        assert all(r[0] == 3 for r in gateway.requests)
+    finally:
+        await bus.disconnect()
