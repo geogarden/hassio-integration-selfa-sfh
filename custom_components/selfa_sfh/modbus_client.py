@@ -128,3 +128,14 @@ class SelfahybridModbusClient:
         """A WO command has a Modbus acknowledgement, not register readback."""
         async with self._lock:
             await self._exchange("write_register", address=address, value=value)
+
+    async def write_clock(self, now):
+        """One FC16 request restricted to the three RTC words. Never retry as FC06."""
+        if not 2019 <= now.year <= 2099:
+            raise ValueError("RTC supports years 2019–2099")
+        values = [((now.year % 100) << 8) | now.month,
+                  (now.day << 8) | now.hour, (now.minute << 8) | now.second]
+        async with self._lock:
+            ack = await self._exchange("write_registers", address=20000, values=values)
+            if getattr(ack, "address", None) != 20000 or getattr(ack, "count", None) != 3:
+                raise SelfaConnectionError("Unexpected FC16 acknowledgement")

@@ -44,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = SelfahybridCoordinator(hass, entry, client, registers)
     try:
         await coordinator.async_config_entry_first_refresh()
+        coordinator.sync_info = await coordinator.sync_store.async_load() or {}
         entry.runtime_data = coordinator
         coordinator.observation = Observation(hass, coordinator)
         await coordinator.observation.start()

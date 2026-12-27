@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.helpers.entity import EntityCategory
+from homeassistant.util import dt as dt_util
 
 from .chart_data import house_data, readings
 from .const import BATTERY_STATES, WORK_STATES
@@ -168,6 +169,8 @@ class ChartSensor(SelfaEntity, SensorEntity):
 
 
 DIAGNOSTICS = {
+    "sync_status": "Status synchronizacji zegara",
+    "sync_last": "Ostatnia udana synchronizacja zegara",
     "date": "Data falownika",
     "time": "Godzina falownika",
     "offset": "Odchylenie zegara falownika",
@@ -184,12 +187,19 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
         self._attr_translation_key = None
         self._attr_name = label
         self.item = item
+        if item == "sync_last":
+            self._attr_device_class = SensorDeviceClass.TIMESTAMP
         if item == "offset":
             self._attr_native_unit_of_measurement = "s"
 
     @property
     def native_value(self):
         c = self.coordinator
+        if self.item == "sync_status":
+            return c.sync_info.get("status", "Brak prób")
+        if self.item == "sync_last":
+            stamp = c.sync_info.get("last_success")
+            return dt_util.parse_datetime(stamp) if stamp else None
         if self.item == "errors":
             return len(c.read_errors)
         if self.item.isdigit():
@@ -198,12 +208,16 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
 
     @property
     def available(self):
+        if self.item in ("sync_last", "sync_status"):
+            return True
         return self.coordinator.last_update_success and self.native_value is not None
 
     @property
     def extra_state_attributes(self):
         attrs = super().extra_state_attributes
         c = self.coordinator
+        if self.item == "sync_status":
+            attrs.update(c.sync_info)
         if self.item.isdigit():
             attrs.update(c.periods.get(int(self.item), (None, {}))[1])
         elif self.item == "errors":

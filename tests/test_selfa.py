@@ -274,6 +274,8 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path, backu
     plan = {state.attributes["selfa_key"]: state for state in states}
     for key in ("pv", "home", "grid", "battery", "soc", "base", "bill", "saving"):
         assert plan["chart_" + key].entity_id == "sensor.selfa_chart_" + key
+    assert plan["diag_sync_status"].state == "Brak prób"
+    assert plan["diag_sync_last"].state == "unknown"
     assert plan["diag_date"].state == "2026-12-27"
     assert plan["diag_time"].state == "18:35:12"
     assert plan["diag_53007"].attributes["block_error"] is None

@@ -12,6 +12,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -63,6 +64,8 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self.last_success = None
         self.rtc_sample = None
         self.clock = {}
+        self.sync_store = Store(hass, 1, f"{DOMAIN}.clock.{entry.entry_id}")
+        self.sync_info = {}
         self.periods = {}
         self.read_errors = {}
         self.active_polling = True
@@ -267,21 +270,45 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             raise HomeAssistantError(f"Selfa setting was not confirmed: {err}") from err
 
     async def async_sync_clock(self):
-        if not self.last_update_success:
-            raise HomeAssistantError("Inverter unavailable")
-        now = dt_util.now()
-        if not 2019 <= now.year <= 2099:
-            raise HomeAssistantError("RTC supports years 2019–2099")
-        values = {20000: ((now.year % 100) << 8) | now.month,
-                  20001: (now.day << 8) | now.hour,
-                  20002: (now.minute << 8) | now.second}
+        """Only the manual clock button calls this method."""
         async with self._bus:
+            now = dt_util.now()
+            info = {"attempt": now.isoformat(), "last_success": self.sync_info.get("last_success")}
             try:
-                for address, value in values.items():
-                    result = await self.client.write_and_confirm(address, value)
-                    self._store_confirmed(address, result)
-            except (SelfaConnectionError, SelfaRegisterError) as err:
-                raise HomeAssistantError(f"Clock update stopped; some fields may have changed: {err}") from err
+                if not self.last_update_success or not 2019 <= now.year <= 2099:
+                    raise HomeAssistantError("Falownik niedostępny lub rok HA poza zakresem 2019–2099")
+                info["stage"] = "FC16 20000–20002"
+                await self.client.write_clock(now)
+                info["stage"] = "FC03 10100–10102"
+                values = await self.client.read_registers(10100, 3)
+                sampled = dt_util.now()
+                words = dict(enumerate(values, 10100))
+                snapshot = clock_snapshot(words, sampled)
+                if not snapshot:
+                    raise HomeAssistantError("Nieprawidłowa data w odczycie kontrolnym")
+                self.rtc_sample = sampled
+                self.clock = snapshot
+                data = dict(self.data or {})
+                for address, raw in words.items():
+                    data[self._register_by_address[address].key] = raw
+                self.data = data
+                info["offset_s"] = snapshot["offset"]
+                if abs(snapshot["offset"]) > 3:
+                    raise HomeAssistantError(f"Odchylenie po kontroli: {snapshot['offset']} s")
+                info.update(status="OK", last_success=sampled.isoformat())
+            except (SelfaConnectionError, SelfaRegisterError, OSError, HomeAssistantError) as err:
+                stage = info.get("stage", "Przed zapisem")
+                prefix = "Zapis przyjęty, błąd kontroli" if stage.startswith("FC03") else "Brak potwierdzenia"
+                msg = f"{prefix} RTC ({stage}): {err}"
+                info.update(status="Błąd", error=msg)
+                raise HomeAssistantError(msg) from err
+            finally:
+                self.sync_info = info
+                self.async_update_listeners()
+                try:
+                    await self.sync_store.async_save(info)
+                except (OSError, HomeAssistantError) as err:
+                    _LOGGER.warning("RTC status could not be saved: %s", err)
 
     async def async_wo_command(self, command):
         commands = {"off_grid_on": (50200, 1), "off_grid_off": (50200, 0), "clear_off_grid_overload": (50201, 1)}

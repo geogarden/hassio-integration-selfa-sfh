@@ -1,6 +1,6 @@
 """Confirmed writes against a local Modbus server; no physical inverter."""
 import asyncio
-from datetime import time
+from datetime import UTC, datetime, time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -123,14 +123,33 @@ async def test_service_and_ems_gates_and_power_ceiling(hass, gateway):
 
 
 @pytest.mark.asyncio
-async def test_clock_confirmed_and_no_automatic_sync(hass, gateway):
+@pytest.mark.parametrize("protocol", ["tcp", "rtu_over_tcp"])
+async def test_clock_confirmed_and_no_automatic_sync(hass, gateway, protocol):
+    gateway.protocol = protocol
     coord, bus = await prepared(hass, gateway)
     try:
+        assert all(r[0] == 3 for r in gateway.requests)
+        gateway.requests.clear()
+        instant = datetime(2026, 12, 27, 19, 12, 33, tzinfo=UTC)
+        with patch("custom_components.selfa_sfh.coordinator.dt_util.now", return_value=instant):
+            await coord.async_sync_clock()
+        assert gateway.requests == [(16, 20000, 3, 247), (3, 10100, 3, 247)]
+        assert [gateway.words[20000 + i] for i in range(3)] == [0x1A0C, 0x1B13, 0x0C21]
+        assert coord.clock["offset"] == 0
+        assert coord.sync_info["status"] == "OK"
+        gateway.reject_writes = True
+        with pytest.raises(HomeAssistantError, match="FC16.*exception 2"):
+            await coord.async_sync_clock()
+        assert len(gateway.requests) == 3
+        assert coord.sync_info["status"] == "Błąd"
+        assert (await coord.sync_store.async_load())["last_success"] == instant.isoformat()
+        gateway.reject_writes = False
+        for words in ([0, 0, 0], [0x1301, 0x0100, 0]):
+            with patch.object(bus, "read_registers", AsyncMock(return_value=words)):
+                with pytest.raises(HomeAssistantError, match="FC03"):
+                    await coord.async_sync_clock()
+        assert coord.sync_info["last_success"] == instant.isoformat()
         assert not any(r[0] == 6 for r in gateway.requests)
-        await coord.async_sync_clock()
-        assert gateway.words[20000] >> 8 == 26
-        assert 1 <= gateway.words[20000] & 255 <= 12
-        assert gateway.words[20002] >> 8 < 60
     finally:
         await bus.disconnect()
 

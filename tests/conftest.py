@@ -49,12 +49,14 @@ class Gateway:
                     assert proto == 0
                     pdu = await reader.readexactly(length - 1)
                 else:
-                    request = await reader.readexactly(8)
+                    header = await reader.readexactly(6)
+                    size = 3 + header[5] * 2 if header[1] == 16 else 2
+                    request = header + await reader.readexactly(size)
                     assert FramerRTU.compute_CRC(request[:-2]) == int.from_bytes(
                         request[-2:], "big"
                     )
-                    unit, pdu = request[0], request[1:6]
-                function, address, value = struct.unpack(">BHH", pdu)
+                    unit, pdu = request[0], request[1:-2]
+                function, address, value = struct.unpack(">BHH", pdu[:5])
                 self.requests.append((function, address, value, unit))
                 if self.drop:
                     writer.close()
@@ -68,6 +70,13 @@ class Gateway:
                         if any(v is None for v in words)
                         else bytes([3, value * 2]) + b"".join(v.to_bytes(2, "big") for v in words)
                     )
+                elif function == 16:
+                    if self.reject_writes or (address, value, pdu[5]) != (20000, 3, 6):
+                        response = bytes([0x90, 2])
+                    else:
+                        for i, word in enumerate(struct.unpack(">HHH", pdu[6:])):
+                            self.words[20000 + i] = self.words[10100 + i] = word
+                        response = pdu[:5]
                 elif function == 6:
                     if self.reject_writes:
                         response = bytes([0x86, 3])
