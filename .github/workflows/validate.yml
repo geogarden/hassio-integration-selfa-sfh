@@ -549,3 +549,44 @@ jobs:
           fi
           gh release create v2.5.3 Selfa-wykresy.yaml selfa-sfh-2.5.3.zip selfa-sfh-2.5.3.zip.sha256 \
             --target "$SOURCE_SHA" --title "Selfa SFH 2.5.3" --notes-file release-notes.md --latest
+
+  release_2_5_4:
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release 2.5.4: shared seven-word schedule reads and conditional source validation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import json; assert json.load(open("custom_components/selfa_sfh/manifest.json"))["version"] == "2.5.4"'
+          git archive --format=zip HEAD custom_components/selfa_sfh Selfa-wykresy.yaml > selfa-sfh-2.5.4.zip
+          unzip -t selfa-sfh-2.5.4.zip
+          sha256sum selfa-sfh-2.5.4.zip > selfa-sfh-2.5.4.zip.sha256
+          cat > release-notes.md <<'NOTES'
+          ## Selfa SFH 2.5.4
+
+          - Harmonogram i diagnostyka korzystają z tych samych sześciu odczytów po siedem słów. Przy odrzuceniu bloku kodem 2 lub 3 integracja próbuje odczytu standardowego.
+          - Źródło 0xFFFF przy rozładowaniu jest prezentowane jako „Nie dotyczy”. Surowe HEX pozostają dostępne.
+          - Po restarcie HA sprawdź okresy i atrybuty diagnostyczne. Bez zmian w zapisie Modbus. Limity procentowe nie potwierdzają mocy w kW ani docelowego SOC.
+          Paczka ZIP zawiera custom_components/selfa_sfh do instalacji ręcznej.
+          NOTES
+      - name: Publish tested release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v2.5.4 >/dev/null 2>&1; then
+            echo 'Release already exists.'
+            exit 0
+          fi
+          gh release create v2.5.4 Selfa-wykresy.yaml selfa-sfh-2.5.4.zip selfa-sfh-2.5.4.zip.sha256 \
+            --target "$SOURCE_SHA" --title "Selfa SFH 2.5.4" --notes-file release-notes.md --latest

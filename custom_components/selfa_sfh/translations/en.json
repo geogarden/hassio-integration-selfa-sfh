@@ -746,6 +746,7 @@
       "period_1_source": {
         "name": "Period 1 source",
         "state": {
+          "not_applicable": "Not applicable",
           "pv": "Pv",
           "pv_grid": "Pv Grid"
         }
@@ -761,6 +762,7 @@
       "period_2_source": {
         "name": "Period 2 source",
         "state": {
+          "not_applicable": "Not applicable",
           "pv": "Pv",
           "pv_grid": "Pv Grid"
         }
@@ -776,6 +778,7 @@
       "period_3_source": {
         "name": "Period 3 source",
         "state": {
+          "not_applicable": "Not applicable",
           "pv": "Pv",
           "pv_grid": "Pv Grid"
         }
@@ -791,6 +794,7 @@
       "period_4_source": {
         "name": "Period 4 source",
         "state": {
+          "not_applicable": "Not applicable",
           "pv": "Pv",
           "pv_grid": "Pv Grid"
         }
@@ -806,6 +810,7 @@
       "period_5_source": {
         "name": "Period 5 source",
         "state": {
+          "not_applicable": "Not applicable",
           "pv": "Pv",
           "pv_grid": "Pv Grid"
         }
@@ -821,6 +826,7 @@
       "period_6_source": {
         "name": "Period 6 source",
         "state": {
+          "not_applicable": "Not applicable",
           "pv": "Pv",
           "pv_grid": "Pv Grid"
         }

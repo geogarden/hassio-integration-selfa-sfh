@@ -116,25 +116,38 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             self.data = {**(self.data or {}), key: raw}
             self.async_update_listeners()
 
-    async def _sample_periods(self, words):
-        # Keep experimental reads separate from control and write paths.
+    async def _sample_periods(self, words, periods):
+        """One FC03 per period. Only fall back when a block is rejected."""
         snapshots = {}
         offline = False
         for base in PERIOD_BASES:
+            registers = [reg for reg in periods if base <= reg.address < base + 7]
+            if not registers:
+                continue
             error = None
-            sample = dict(words)
             if offline:
                 error = "skipped"
             else:
                 try:
-                    block = await self.client.read_registers(base, 7)
-                    sample.update({base + i: word for i, word in enumerate(block)})
+                    try:
+                        block = await self.client.read_registers(base, 7)
+                    except SelfaRegisterError as exc:
+                        error = exc.code
+                        if exc.code in (2, 3):
+                            fallback = [r for r in registers if r.key not in self.unsupported]
+                            for group in read_blocks(fallback):
+                                await self._read_group(group, words)
+                    else:
+                        words.update({base + i: word for i, word in enumerate(block)})
+                        for reg in registers:
+                            self.unsupported.discard(reg.key)
+                            self.read_errors.pop(str(reg.address), None)
                 except SelfaRegisterError as exc:
                     error = exc.code
                 except (SelfaConnectionError, OSError):
                     error = "transport"
                     offline = True
-            snapshots[base] = period_snapshot(base, sample, error)
+            snapshots[base] = period_snapshot(base, words, error)
         self.periods = snapshots
 
     async def _async_update_data(self) -> dict:
@@ -145,23 +158,25 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             selected = [
                 reg
                 for reg in self.registers
-                if reg.key not in self.unsupported and (not reg.slow or slow_due)
+                if (reg.key not in self.unsupported or 53007 <= reg.address <= 53048)
+                and (slow_due if 53007 <= reg.address <= 53048 else not reg.slow or slow_due)
             ]
             words: dict[int, int] = {}
             self.rtc_sample = None
             try:
-                for group in read_blocks(selected):
+                ordinary = [r for r in selected if not 53007 <= r.address <= 53048]
+                for group in read_blocks(ordinary):
                     await self._read_group(group, words)
             except (SelfaConnectionError, SelfaRegisterError) as err:
                 await self.client.disconnect()
                 raise UpdateFailed(f"Selfa Modbus: {err}") from err
+            if slow_due:
+                await self._sample_periods(words, [r for r in selected if 53007 <= r.address <= 53048])
             values = {register.key: decode_value(register, words) for register in selected}
             if values.get("working_status_raw") is None:
                 raise UpdateFailed("No working status returned by the inverter (10105)")
             self.clock = clock_snapshot(words, self.rtc_sample)
             if slow_due:
-                if 53006 in self._register_by_address:
-                    await self._sample_periods(words)
                 self._slow_values = {
                     reg.key: values.get(reg.key) for reg in self.registers if reg.slow
                 }

@@ -746,6 +746,7 @@
       "period_1_source": {
         "name": "Okres 1 — źródło ładowania",
         "state": {
+          "not_applicable": "Nie dotyczy",
           "pv": "PV",
           "pv_grid": "PV + sieć"
         }
@@ -761,6 +762,7 @@
       "period_2_source": {
         "name": "Okres 2 — źródło ładowania",
         "state": {
+          "not_applicable": "Nie dotyczy",
           "pv": "PV",
           "pv_grid": "PV + sieć"
         }
@@ -776,6 +778,7 @@
       "period_3_source": {
         "name": "Okres 3 — źródło ładowania",
         "state": {
+          "not_applicable": "Nie dotyczy",
           "pv": "PV",
           "pv_grid": "PV + sieć"
         }
@@ -791,6 +794,7 @@
       "period_4_source": {
         "name": "Okres 4 — źródło ładowania",
         "state": {
+          "not_applicable": "Nie dotyczy",
           "pv": "PV",
           "pv_grid": "PV + sieć"
         }
@@ -806,6 +810,7 @@
       "period_5_source": {
         "name": "Okres 5 — źródło ładowania",
         "state": {
+          "not_applicable": "Nie dotyczy",
           "pv": "PV",
           "pv_grid": "PV + sieć"
         }
@@ -821,6 +826,7 @@
       "period_6_source": {
         "name": "Okres 6 — źródło ładowania",
         "state": {
+          "not_applicable": "Nie dotyczy",
           "pv": "PV",
           "pv_grid": "PV + sieć"
         }

@@ -11,7 +11,7 @@ from .controls import CONTROLS
 from .entity import SelfaEntity
 from .faults import fault_attributes
 from .observation import METRICS
-from .sfh_diag import PERIOD_BASES, hhmm
+from .sfh_diag import PERIOD_BASES, hhmm, source_na
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -73,6 +73,9 @@ class SelfaRegisterSensor(SelfaEntity, SensorEntity):
         for control in CONTROLS:
             if control.address == reg.address and control.kind == "select" and isinstance(value, int):
                 attrs["decoded_option"] = control.decode(value)
+                if (control.key.startswith("period_") and control.key.endswith("_source")
+                        and source_na(self.coordinator.control_raw(reg.address - 1), value)):
+                    attrs["decoded_option"] = "not_applicable"
         return attrs
 
 

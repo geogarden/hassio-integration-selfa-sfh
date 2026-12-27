@@ -29,6 +29,11 @@ def hhmm(value):
     return f"{h:02d}:{m:02d}" if 0 <= h < 24 and m < 60 else None
 
 
+def source_na(action, source):
+    """Observed sentinel for a discharge period, never a writable value."""
+    return action == 2 and source == 0xFFFF
+
+
 def period_snapshot(base, words, error=None):
     raw = [words.get(base + i) for i in range(7)]
     start, stop = map(hhmm, raw[5:])
@@ -36,7 +41,7 @@ def period_snapshot(base, words, error=None):
     mask = words.get(53006)
     enabled = None if mask is None else bool(mask & (1 << PERIOD_BASES.index(base)))
     issues = []
-    for i, valid in ((0, raw[0] in (0, 1, 2)), (1, raw[1] in (0, 1)),
+    for i, valid in ((0, raw[0] in (0, 1, 2)), (1, raw[1] in (0, 1) or source_na(raw[0], raw[1])),
                      (3, valid_limit), (5, start is not None), (6, stop is not None)):
         if not valid:
             issues.append(base + i)
@@ -47,5 +52,6 @@ def period_snapshot(base, words, error=None):
                     for i, v in enumerate(raw)},
         "invalid_or_missing": issues, "start": start, "end": stop,
         "limit_percent": raw[3] / 10 if valid_limit else None,
+        "source_not_applicable": source_na(raw[0], raw[1]),
         "action_code": raw[0], "source_code": raw[1],
     }

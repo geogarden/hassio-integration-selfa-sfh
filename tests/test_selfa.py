@@ -255,6 +255,9 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path, backu
     gateway.words[10105] = 2
     gateway.words[33000] = 8750
     gateway.words.update({10100: 0x1A0C, 10101: 0x1B12, 10102: 0x230C})
+    for address in range(53007, 53049):
+        gateway.words[address] = 0
+    gateway.words.update({53014: 2, 53015: 65535, 53024: 500, 53026: 0x0D00, 53027: 0x0E3B})
     gateway.words[30231] = 681
     gateway.words[30259] = 678
     gateway.words[31107] = 2000
@@ -273,7 +276,12 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path, backu
         assert plan["chart_" + key].entity_id == "sensor.selfa_chart_" + key
     assert plan["diag_date"].state == "2026-12-27"
     assert plan["diag_time"].state == "18:35:12"
-    assert plan["diag_53007"].attributes["block_error"] == 2
+    assert plan["diag_53007"].attributes["block_error"] is None
+    assert plan["period_2_source"].state == "not_applicable"
+    assert plan["period_3_start"].state.startswith("13:00")
+    assert plan["period_3_end"].state.startswith("14:59")
+    assert float(plan["period_3_power"].state) == 50
+    assert float(plan["setting_53024"].state) == 0.5
     assert float(plan["chart_home"].state) == (0.681 if backup else 0)
     assert float(plan["chart_battery"].state) == -0.678
     assert entry.runtime_data.observation.db["chart_v1"]["last"][1] == (200 if backup else 100)
@@ -342,5 +350,55 @@ async def test_read_only_periods_and_fast_poll(hass, gateway):
         assert coord.control_raw(50000) == 1024
         assert (await coord._async_update_data())["setting_50000"] == 1024
         assert all(r[0] == 3 for r in gateway.requests)
+    finally:
+        await bus.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_shared_schedule_snapshot(hass, gateway):
+    regs = load_registers()
+    for reg in regs:
+        for address in range(reg.address, reg.address + reg.count):
+            gateway.words.setdefault(address, 0)
+    gateway.words[53006] = 31
+    schedule = [
+        (1, 1, 100, 0, 0x0600),
+        (2, 65535, 400, 0x0601, 0x0C3B),
+        (1, 1, 500, 0x0D00, 0x0E3B),
+        (2, 65535, 100, 0x0F00, 0x153B),
+        (1, 1, 100, 0x1600, 0x173B),
+        (0, 0, 0, 0, 0),
+    ]
+    for i, (action, source, limit, start, end) in enumerate(schedule):
+        base = 53007 + i * 7
+        for offset, word in enumerate([action, source, 65535, limit, 65535, start, end]):
+            gateway.words[base + offset] = word
+    bus = client(gateway)
+    coord = SelfahybridCoordinator(hass, make_entry(gateway), bus, regs)
+    try:
+        coord.async_set_updated_data(await coord._async_update_data())
+        calls = [(a, n) for _, a, n, _ in gateway.requests if 53007 <= a <= 53048]
+        assert calls == [(53007 + i * 7, 7) for i in range(6)]
+        assert not coord.read_errors
+        for i, (_, _, limit, start, end) in enumerate(schedule):
+            base = 53007 + 7 * i
+            assert coord.control_raw(base + 3) == limit
+            assert coord.control_raw(base + 5) == start
+            assert coord.control_raw(base + 6) == end
+            assert coord.periods[base][1]["invalid_or_missing"] == []
+        assert coord.data["setting_53024"] == 0.5
+        assert coord.periods[53021][1]["limit_percent"] == 50
+        assert (await coord._async_update_data())["setting_53024"] == 0.5
+        del gateway.words[53015]
+        coord._slow_at = 0
+        assert (await coord._async_update_data())["setting_53015"] is None
+        assert coord.read_errors["53015"] == 2
+        gateway.words[53015] = 65535
+        gateway.words[53014] = 1
+        coord._slow_at = 0
+        assert (await coord._async_update_data())["setting_53015"] == 65535
+        assert coord.periods[53014][1]["invalid_or_missing"] == [53015]
+        assert not coord.read_errors
+        assert all(req[0] == 3 for req in gateway.requests)
     finally:
         await bus.disconnect()
