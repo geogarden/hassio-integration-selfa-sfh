@@ -160,4 +160,10 @@ def test_all_controls_have_names_and_translated_enum_states():
             item = catalog['entity'][control.kind][control.key]
             assert item['name'].strip()
             if control.kind == 'select':
-                assert set(item['state']) == {key for key, _ in control.choices}
+                expected = {key for key, _ in control.choices}
+                if control.key.startswith('period_') and control.key.endswith('_source'):
+                    expected.add('not_applicable')
+                    assert item['state']['not_applicable'].strip()
+                    with pytest.raises(ValueError):
+                        control.encode('not_applicable')
+                assert set(item['state']) == expected
