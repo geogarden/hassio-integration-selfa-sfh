@@ -1,5 +1,6 @@
 """Energa G12w. At 22:00 prepare for the following calendar day."""
 from datetime import timedelta
+
 from dateutil.easter import easter
 
 FIXED = {(1,1),(1,6),(5,1),(5,3),(8,15),(11,1),(11,11),(12,25),(12,26)}

@@ -1,8 +1,10 @@
-import pytest
 from datetime import datetime
 from unittest.mock import AsyncMock
-from custom_components.selfa_sfh.g12w import target, sync_mode
+
+import pytest
+
 from custom_components.selfa_sfh.controls import BY_KEY
+from custom_components.selfa_sfh.g12w import sync_mode, target
 
 
 def test_calendar():

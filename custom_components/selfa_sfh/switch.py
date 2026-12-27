@@ -3,15 +3,16 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.helpers.event import async_track_time_interval
-from .g12w import target, sync_mode
-from .modbus_client import SelfaConnectionError, SelfaRegisterError
-from .entity import SelfaEntity
+
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from .control_entity import SelfaControlEntity
 from .controls import BY_KEY, CONTROLS
+from .entity import SelfaEntity
+from .g12w import sync_mode, target
+from .modbus_client import SelfaConnectionError, SelfaRegisterError
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
