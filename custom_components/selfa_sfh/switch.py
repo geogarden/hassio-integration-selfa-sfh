@@ -13,10 +13,12 @@ from .controls import BY_KEY, CONTROLS
 from .entity import SelfaEntity
 from .g12w import sync_mode, target
 from .modbus_client import SelfaConnectionError, SelfaRegisterError
+from .observation import FLAGS
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([G12wSwitch(entry.runtime_data)])
+    async_add_entities(PlanSwitch(entry.runtime_data, key) for key in FLAGS)
     async_add_entities(SelfaSwitch(entry.runtime_data, c.key) for c in CONTROLS if c.kind == "switch")
 
 
@@ -115,3 +117,25 @@ class G12wSwitch(SelfaEntity, SwitchEntity, RestoreEntity):
                     self.status = "error"
             if self.live:
                 self.async_write_ha_state()
+
+
+class PlanSwitch(SelfaEntity, SwitchEntity):
+    def __init__(self, coordinator, flag):
+        super().__init__(coordinator, "plan_" + flag)
+        self.flag = flag
+        self._attr_translation_key = None
+        self._attr_name = FLAGS[flag][0]
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def is_on(self):
+        return self.coordinator.observation.db.get(self.flag, FLAGS[self.flag][1])
+
+    async def async_turn_on(self, **kwargs):
+        await self.coordinator.observation.set_flag(self.flag, True)
+
+    async def async_turn_off(self, **kwargs):
+        await self.coordinator.observation.set_flag(self.flag, False)

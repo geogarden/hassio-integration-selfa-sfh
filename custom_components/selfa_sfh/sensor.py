@@ -9,12 +9,14 @@ from .const import BATTERY_STATES, WORK_STATES
 from .controls import CONTROLS
 from .entity import SelfaEntity
 from .faults import fault_attributes
+from .observation import METRICS
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = entry.runtime_data
     async_add_entities(
         [SelfaRegisterSensor(coordinator, reg) for reg in coordinator.registers]
+        + [PlanSensor(coordinator, key) for key in METRICS]
         + [
             SelfaStateSensor(coordinator, "working_status", "working_status_raw", WORK_STATES),
             SelfaStateSensor(coordinator, "battery_mode", "battery_mode_raw", BATTERY_STATES),
@@ -91,3 +93,28 @@ class SelfaStateSensor(SelfaEntity, SensorEntity):
     def native_value(self):
         value = (self.coordinator.data or {}).get(self.source)
         return self.states.get(value, "other") if value is not None else None
+
+
+class PlanSensor(SelfaEntity, SensorEntity):
+    def __init__(self, coordinator, metric):
+        super().__init__(coordinator, "plan_" + metric)
+        self.metric = metric
+        self._attr_translation_key = None
+        self._attr_name, self._attr_native_unit_of_measurement = METRICS[metric]
+
+    @property
+    def native_value(self):
+        return self.coordinator.observation.values.get(self.metric)
+
+    @property
+    def available(self):
+        return self.native_value is not None
+
+    @property
+    def extra_state_attributes(self):
+        attrs = super().extra_state_attributes
+        if self.metric == "reason":
+            values = self.coordinator.observation.values
+            attrs.update(hourly_kwh_tomorrow=values["hourly"], calibration_days=values["pairs"],
+                         observation_only=True)
+        return attrs

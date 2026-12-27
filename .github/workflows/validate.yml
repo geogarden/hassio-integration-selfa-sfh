@@ -384,3 +384,44 @@ jobs:
           gh release create v2.4.0 selfa-sfh-2.4.0.zip selfa-sfh-2.4.0.zip.sha256 \
             --target "$SOURCE_SHA" --title "Selfa SFH 2.4.0" --notes-file release-notes.md --latest
 
+  release_2_5_0:
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release 2.5.0: local load learning and read-only PV recommendations'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import json; assert json.load(open("custom_components/selfa_sfh/manifest.json"))["version"] == "2.5.0"'
+          git archive --format=zip HEAD custom_components/selfa_sfh > selfa-sfh-2.5.0.zip
+          unzip -t selfa-sfh-2.5.0.zip
+          sha256sum selfa-sfh-2.5.0.zip > selfa-sfh-2.5.0.zip.sha256
+          cat > release-notes.md <<'NOTES'
+          ## Selfa SFH 2.5.0
+
+          - Samouczenie zużycia z 14 dni. Osobne profile godzinowe dni roboczych i wolnych.
+          - Prognozy dwóch instalacji Forecast.Solar oraz orientacyjne zalecenia SOC dla magazynu 10,66 kWh z rezerwą 20%.
+          - Moduł pogodowy działa tylko w trybie obserwacji. Nie zmienia działania G12w ani ustawień falownika.
+          - Po aktualizacji uruchom ponownie HA i sprawdź konfigurację źródeł opisaną w README.
+          Paczka ZIP zawiera custom_components/selfa_sfh do instalacji ręcznej.
+          NOTES
+      - name: Publish tested release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v2.5.0 >/dev/null 2>&1; then
+            echo 'Release already exists.'
+            exit 0
+          fi
+          gh release create v2.5.0 selfa-sfh-2.5.0.zip selfa-sfh-2.5.0.zip.sha256 \
+            --target "$SOURCE_SHA" --title "Selfa SFH 2.5.0" --notes-file release-notes.md --latest

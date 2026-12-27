@@ -20,6 +20,7 @@ from .const import (
 from .coordinator import SelfahybridCoordinator
 from .frontend import async_register_cards
 from .modbus_client import SelfahybridModbusClient
+from .observation import Observation
 from .registers import load_registers
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SELECT, Platform.NUMBER, Platform.TIME]
@@ -41,6 +42,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await coordinator.async_config_entry_first_refresh()
         entry.runtime_data = coordinator
+        coordinator.observation = Observation(hass, coordinator)
+        await coordinator.observation.start()
         await async_register_cards(hass)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except Exception:

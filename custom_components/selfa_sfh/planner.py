@@ -1,0 +1,124 @@
+"""Read-only energy model. All dates and tariff boundaries use Warsaw time."""
+from datetime import datetime, time, timedelta
+from math import ceil, isfinite
+from statistics import mean
+
+from .g12w import target
+
+DAY = timedelta(days=1)
+
+
+def work(day):
+    return target(datetime.combine(day, time(12))) == "tou"
+
+
+def energy(value):
+    try:
+        number = float(value)
+    except (ValueError, TypeError):
+        return None
+    return number if isfinite(number) and number >= 0 else None
+
+
+def record(db, now, load, pv, tomorrow):
+    """Keep only boundary readings, never interpolate a missing hour."""
+    today = now.date()
+    days = db.setdefault("days", {})
+    for key in list(days):
+        if key < (today - 14 * DAY).isoformat():
+            del days[key]
+    if not db.get("learning", True):
+        return
+    if now.hour == 21 and now.minute >= 55 and tomorrow is not None:
+        days.setdefault((today + DAY).isoformat(), {})["forecast"] = tomorrow
+    if now.minute >= 5 or energy(load) is None:
+        return
+    point = [energy(load), energy(pv)]
+    days.setdefault(today.isoformat(), {}).setdefault(str(now.hour), point)
+    if now.hour == 0:
+        days.setdefault((today - DAY).isoformat(), {}).setdefault("24", point)
+
+
+def history(db, today):
+    rows = []
+    for age in range(1, 15):
+        day = today - age * DAY
+        points = db.get("days", {}).get(day.isoformat(), {})
+        if any(str(i) not in points for i in range(25)):
+            continue
+        def deltas(index):
+            series = [points[str(i)][index] for i in range(25)]
+            if None in series or series[0] <= 0 or any(b < a for a, b in zip(series, series[1:])):
+                return None
+            return [round(b - a, 3) for a, b in zip(series, series[1:])]
+        loads = deltas(0)
+        if loads and sum(loads) > 0:
+            rows.append((age, work(day), loads, deltas(1), points.get("forecast")))
+    return rows
+
+
+def profile(rows, working):
+    pools = [[r[2] for r in rows if r[1] == working and (r[0] <= 7) == recent]
+             for recent in (True, False)]
+    groups = [(weight, pool) for weight, pool in zip((7, 3), pools) if pool]
+    if not groups:
+        return [20 / 24] * 24
+    return [sum(w * mean(row[i] for row in pool) for w, pool in groups)
+            / sum(w for w, _ in groups) for i in range(24)]
+
+
+def recommend(now, db, forecasts, soc):
+    today = now.date()
+    rows = history(db, today)
+    pairs = [(sum(pv), f) for _, _, _, pv, f in rows if pv and f and f >= 1]
+    factor = 1.0
+    if len(pairs) >= 3:
+        factor = min(1.5, max(0.5, sum(p for p, _ in pairs) / sum(f for _, f in pairs)))
+    tomorrow = today + DAY
+    future = profile(rows, work(tomorrow))
+    current = profile(rows, work(today))
+    out = dict(forecasts, days=len(rows), correction=round(factor * 100, 1),
+               predicted=round(sum(future), 2), pairs=len(pairs),
+               hourly=[round(x, 3) for x in future])
+    for n in (7, 14):
+        values = [sum(row[2]) for row in rows if row[0] <= n]
+        out[f"avg{n}"] = round(mean(values), 2) if values else None
+    f = forecasts["tomorrow"]
+    out["adjusted"] = None if f is None else round(f * factor, 2)
+    if not db.get("observation", True):
+        out["reason"] = "Obserwacja wyłączona"
+        return out
+    if not db.get("weather", False):
+        out["reason"] = "Automatyka pogodowa wyłączona"
+        return out
+    if energy(soc) is None or float(soc) > 100:
+        out["reason"] = "Brak aktualnego SOC"
+        return out
+    soc = float(soc)
+    def goal(demand, generation, working):
+        need = max(0, demand - generation)
+        minimum = min(100, 20 + ceil(100 * need / (10.66 * 0.95)))
+        return max(soc, minimum) if working else soc
+
+    # Early demand cannot be covered by midday generation.
+    morning = today if now.hour < 6 else tomorrow
+    loads = current if morning == today else future
+    solar = forecasts["today"] if morning == today else f
+    if solar is not None:
+        covered = min(sum(loads[9:13]), solar * factor * 0.45)
+        out["night"] = goal(sum(loads[6:13]), covered, work(morning))
+    remaining = forecasts["remaining"]
+    if remaining is not None and 12 <= now.hour < 15:
+        covered = min(sum(current[15:18]), remaining * factor * 0.4)
+        out["afternoon"] = goal(sum(current[15:22]), covered, work(today))
+    midday = 12 <= now.hour < 15
+    key = "afternoon" if midday else "night"
+    if key not in out:
+        out["reason"] = "Brak pełnej prognozy obu stringów"
+    elif not work(today if midday else morning):
+        out["reason"] = "Dzień wolny – bez ładowania z sieci"
+    elif out[key] <= soc:
+        out["reason"] = "Wystarczający zapas energii"
+    else:
+        out["reason"] = f"Zalecane doładowanie do {out[key]}%"
+    return out

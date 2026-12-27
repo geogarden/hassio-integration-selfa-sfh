@@ -2,7 +2,7 @@
 
 <img src="custom_components/selfa_sfh/brand/icon.png" alt="Selfa SFH" width="96">
 
-Wersja **2.4.0**. Bezpośrednie połączenie z falownikiem Selfa SFH przez
+Wersja **2.5.0**. Bezpośrednie połączenie z falownikiem Selfa SFH przez
 bramkę Ethernet/Wi-Fi ↔ RS485. ESPHome nie jest potrzebne.
 
 ```mermaid
@@ -215,3 +215,17 @@ przedziały oraz limity w aplikacji SELFA. Zapisy testowano w symulacji.
 - Atrybuty register_50000, mode, target i status pokazują odczyt, tryb,
   cel i wynik kontroli. waiting oznacza oczekiwanie na dane, error błąd
   komunikacji lub potwierdzenia, blocked tryb poza obsługiwanym zakresem.
+
+## Prognoza i samouczenie w wersji 2.5.0
+
+Po aktualizacji uruchom ponownie HA. Na urządzeniu Selfa SFH znajdziesz trzy przełączniki.
+
+- **Samouczenie** działa domyślnie. Zatrzymanie wstrzymuje zbieranie nowych próbek. Historia ostatnich 14 dni i ustawienia pozostają lokalnie w HA.
+- **Automatyka pogodowa** domyślnie wyłączona. Włącz po sprawdzeniu sumy prognoz. Wymaga dwóch osobnych zestawów Forecast.Solar w kWh. Odczytywane są sensor.energy_production_today, sensor.energy_production_tomorrow i sensor.energy_production_today_remaining oraz ich odpowiedniki z końcówką _2. Każdy zestaw powinien obejmować inną część instalacji. Brak lub nieprawidłowa jednostka jednego składnika blokuje daną sumę.
+- **Tryb obserwacji** domyślnie włączony. Wyłączenie ukrywa zalecenia. Moduł pogodowy nigdy nie zapisuje ustawień falownika. Dotychczasowy przełącznik G12w działa niezależnie.
+
+Model pobiera pierwsze wskazania liczników 31114 i 31112 w ciągu pierwszych pięciu minut każdej godziny czasu polskiego. Pierwszy pełny dzień pojawia się po dwóch kolejnych północach. Doby z brakującymi granicami godzin, spadkiem lub brakiem przyrostu licznika zużycia są pomijane. Zmiana czasu wiosną pomija dobę, jesienią powtórzona godzina jest łączona. Średnie 7 i 14 dni obejmują dostępne pełne doby. Profil godzinowy ma osobne warianty dla dni roboczych i wolnych. Ostatnie siedem dni ma wagę 70%, wcześniejsze siedem 30%. Przy jednej dostępnej grupie używana jest jej średnia, przy braku danych 20 kWh równomiernie na dobę.
+
+Prognoza na następny dzień jest zapamiętywana między 21:55 a 22:00. Po co najmniej trzech pełnych parach z prognozą od 1 kWh korekta to iloraz sum produkcji i prognoz ograniczony do 50–150%. Atrybuty decyzji pokazują liczbę par i profil na jutro.
+
+Zalecenia orientacyjne są dostosowane do 10,66 kWh, rezerwy 20% i szacowanej sprawności rozładowania 95%. Rano 06–13 model uwzględnia do 45% skorygowanej prognozy dobowej, maksymalnie zużycie 09–13. Po południu 15–22 uwzględnia do 40% skorygowanej pozostałej produkcji, maksymalnie zużycie 15–18. To przybliżenia dla dwóch połaci bliskich południu. Nocny cel dotyczy następnego poranka, do 06:00 bieżącego dnia. Cel popołudniowy jest dostępny od 12:00 do 15:00. W dzień wolny rekomendacja dla tej doby równa się aktualnemu SOC. Zalecenia nie uwzględniają ograniczeń mocy ładowania. Prognozy nigdy nie wymuszają rozładowania.

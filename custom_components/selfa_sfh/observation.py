@@ -1,0 +1,76 @@
+"""Local observation only. No Modbus commands."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from homeassistant.core import callback
+from homeassistant.helpers.storage import Store
+
+from .planner import energy, recommend, record
+
+ZONE = ZoneInfo("Europe/Warsaw")
+FORECASTS = {"today": "today", "tomorrow": "tomorrow", "remaining": "today_remaining"}
+FLAGS = {"weather": ("Automatyka pogodowa", False),
+         "learning": ("Samouczenie", True),
+         "observation": ("Tryb obserwacji", True)}
+METRICS = {
+    "today": ("Prognoza PV dzisiaj", "kWh"),
+    "tomorrow": ("Prognoza PV jutro", "kWh"),
+    "remaining": ("Prognoza PV pozostała", "kWh"),
+    "adjusted": ("Skorygowana prognoza PV jutro", "kWh"),
+    "correction": ("Korekta prognozy PV", "%"),
+    "days": ("Postęp samouczenia", "d"),
+    "avg7": ("Średnie zużycie 7 dni", "kWh"),
+    "avg14": ("Średnie zużycie 14 dni", "kWh"),
+    "predicted": ("Przewidywane zużycie jutro", "kWh"),
+    "night": ("Zalecany SOC nocny", "%"),
+    "afternoon": ("Zalecany SOC popołudniowy", "%"),
+    "reason": ("Decyzja automatyki pogodowej", None),
+}
+
+
+def forecast(hass, suffix, now):
+    total = 0.0
+    for extra in ("", "_2"):
+        state = hass.states.get(f"sensor.energy_production_{suffix}{extra}")
+        if state is None or state.attributes.get("unit_of_measurement") != "kWh":
+            return None
+        value = energy(state.state)
+        if value is None or state.last_reported.astimezone(ZONE).date() != now.date():
+            return None
+        total += value
+    return round(total, 3)
+
+
+class Observation:
+    def __init__(self, hass, coordinator):
+        self.hass = hass
+        self.coordinator = coordinator
+        self.store = Store(hass, 1, "selfa_sfh.planner." + coordinator.entry.entry_id)
+        self.values = {}
+        self.minute = None
+
+    async def start(self):
+        self.db = await self.store.async_load() or {}
+        self.refresh()
+        self.coordinator.entry.async_on_unload(self.coordinator.async_add_listener(self.refresh))
+
+    @callback
+    def refresh(self):
+        now = datetime.now(ZONE)
+        minute = int(now.timestamp() // 60)
+        c = self.coordinator
+        if self.minute == minute and c.last_update_success:
+            return
+        self.minute = minute if c.last_update_success else None
+        data = (c.data or {}) if c.last_update_success else {}
+        forecasts = {key: forecast(self.hass, suffix, now) for key, suffix in FORECASTS.items()}
+        if now.minute < 5 or (now.hour == 21 and now.minute >= 55):
+            record(self.db, now, data.get("total_load"), data.get("total_pv_gen"), forecasts["tomorrow"])
+            self.store.async_delay_save(lambda: self.db, 5)
+        self.values = recommend(now, self.db, forecasts, data.get("soc"))
+
+    async def set_flag(self, key, value):
+        self.db[key] = value
+        await self.store.async_save(self.db)
+        self.minute = None
+        self.coordinator.async_update_listeners()

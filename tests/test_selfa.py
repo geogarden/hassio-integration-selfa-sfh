@@ -261,6 +261,17 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path):
     states = [state for state in hass.states.async_all() if "selfa_key" in state.attributes]
     assert len(states) > 183
     assert next(state for state in states if state.attributes["selfa_key"] == "soc").state == "87.5"
+    plan = {state.attributes["selfa_key"]: state for state in states}
+    assert plan["plan_learning"].state == "on"
+    assert plan["plan_observation"].state == "on"
+    assert plan["plan_weather"].state == "off"
+    for suffix in ("", "_2"):
+        hass.states.async_set("sensor.energy_production_tomorrow" + suffix, "3.5",
+                              {"unit_of_measurement": "kWh"})
+    await hass.services.async_call("switch", "turn_on",
+                                   {"entity_id": plan["plan_weather"].entity_id}, blocking=True)
+    assert float(hass.states.get(plan["plan_tomorrow"].entity_id).state) == 7
+    assert hass.states.get(plan["plan_reason"].entity_id).attributes["observation_only"]
     assert all(req[0] == 3 for req in gateway.requests)
     assert any(state.entity_id.startswith("select.") and state.attributes.get("selfa_key") == "operating_mode" for state in states)
     assert any(state.entity_id.startswith("time.") and state.attributes.get("selfa_key") == "period_1_start" for state in states)
