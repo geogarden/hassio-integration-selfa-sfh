@@ -58,8 +58,8 @@ class Observation:
     async def start(self):
         self.db = await self.store.async_load() or {}
         self.market = Market(self)
-        self.market.start()
         self.refresh()
+        self.market.start()
         self.coordinator.entry.async_on_unload(self.coordinator.async_add_listener(self.refresh))
 
     @callback

@@ -126,6 +126,12 @@ class PlanSensor(SelfaEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         attrs = super().extra_state_attributes
+        if self.metric == "estimate":
+            coverage = self.coordinator.observation.values.get("coverage")
+            attrs.update(coverage_pct=coverage, partial_month=coverage is not None and coverage < 90)
+        if self.metric == "pse":
+            market = self.coordinator.observation.market
+            attrs.update(errors_by_day=market.errors, last_success=market.obs.db.get("last_pse"))
         if self.metric == "reason":
             values = self.coordinator.observation.values
             attrs.update(hourly_kwh_tomorrow=values["hourly"], calibration_days=values["pairs"],

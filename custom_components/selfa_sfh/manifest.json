@@ -1,9 +1,10 @@
 {
   "domain": "selfa_sfh",
   "name": "Selfa SFH",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "after_dependencies": [
     "frontend",
+    "recorder",
     "http"
   ],
   "codeowners": [

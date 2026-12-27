@@ -44,6 +44,10 @@ def history(db, today):
     for age in range(1, 15):
         day = today - age * DAY
         points = db.get("days", {}).get(day.isoformat(), {})
+        cached = db.get("recorder_load", {}).get(day.isoformat())
+        if cached:
+            rows.append((age, work(day), cached[0], cached[1], points.get("forecast")))
+            continue
         if any(str(i) not in points for i in range(25)):
             continue
         def deltas(index):

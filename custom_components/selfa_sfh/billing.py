@@ -8,6 +8,14 @@ from .planner import energy, work
 
 METERS = ("total_purch_grid", "total_inj", "total_load", "total_pv_gen")
 FINANCE = {
+    "history_status": ("Import historii HA", None),
+    "imported": ("Odzyskane godziny w miesiącu", "h"),
+    "before_start": ("Braki przed pierwszym pomiarem", "h"),
+    "gaps": ("Braki od pierwszego pomiaru", "h"),
+    "coverage": ("Pokrycie miesiąca", "%"),
+    "fee": ("Opłaty stałe w prognozie", "PLN"),
+    "learning_pct": ("Pokrycie nauki z 14 dni", "%"),
+    "last_pse": ("Ostatni poprawny odczyt cen PSE", None),
     "rce": ("RCE PSE", "PLN/MWh"),
     "pse": ("Status cen PSE", None),
     "energa": ("Źródło cen G12w", None),
@@ -35,12 +43,22 @@ def parse_prices(rows, day):
     result = {}
     for row in rows:
         try:
-            end = datetime.fromisoformat(row["dtime_utc"]).replace(tzinfo=timezone.utc)
+            if not isinstance(row, dict):
+                continue
+            raw = row.get("dtime_utc") or row.get("dtime")
+            end = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if end.tzinfo is None:
+                if row.get("dtime_utc"):
+                    end = end.replace(tzinfo=timezone.utc)
+                else:
+                    end = end.replace(tzinfo=ZONE)
+                    if end.utcoffset() != end.replace(fold=1).utcoffset():
+                        continue
             ts = int(end.timestamp()) - 900
-            price = float(row["rce_pln"])
+            price = float(str(row["rce_pln"]).replace(",", "."))
             if ts % 900 == 0 and datetime.fromtimestamp(ts, ZONE).date() == day and isfinite(price):
                 result[str(ts)] = price
-        except (ValueError, KeyError, TypeError, OverflowError):
+        except (ValueError, KeyError, TypeError, OverflowError, AttributeError, OSError):
             continue
     return result
 
@@ -117,7 +135,11 @@ def summarize(book, now, rates, options):
     else:
         opening = options.get("opening_credit", 0) if options.get("credit_month") == now.strftime("%Y-%m") else 0
         out["deposit"] = max(0, opening + out["credit"] - active)
-        if count >= 24 and count >= .9 * elapsed:
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week = midnight - timedelta(days=7)
+        recent = week >= first and all(book["rows"].get(str(ts), [0])[0] == 3600
+                                       for ts in range(int(week.timestamp()), int(midnight.timestamp()), 3600))
+        if count >= 24 and (count >= .9 * elapsed or recent):
             scale = (end.timestamp() - first.timestamp()) / 3600 / count
             out["estimate"] = (out["month_cost"] * scale + options.get("fixed_fee", 0)
                                - min(active * scale, opening + out["credit"] * scale))
