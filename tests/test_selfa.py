@@ -265,11 +265,13 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path):
     assert plan["plan_learning"].state == "on"
     assert plan["plan_observation"].state == "on"
     assert plan["plan_weather"].state == "off"
+    assert entry.runtime_data.observation.values["tomorrow"] is None
     for suffix in ("", "_2"):
         hass.states.async_set("sensor.energy_production_tomorrow" + suffix, "3.5",
                               {"unit_of_measurement": "kWh"})
     await hass.services.async_call("switch", "turn_on",
                                    {"entity_id": plan["plan_weather"].entity_id}, blocking=True)
+    plan = {state.attributes.get("selfa_key"): state for state in hass.states.async_all()}
     assert float(hass.states.get(plan["plan_tomorrow"].entity_id).state) == 7
     assert hass.states.get(plan["plan_reason"].entity_id).attributes["observation_only"]
     assert all(req[0] == 3 for req in gateway.requests)
