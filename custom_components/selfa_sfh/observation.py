@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 
+from .chart_data import update_cost
 from .planner import energy, recommend, record
 
 ZONE = ZoneInfo("Europe/Warsaw")
@@ -63,6 +64,8 @@ class Observation:
             return
         self.minute = minute if c.last_update_success else None
         data = (c.data or {}) if c.last_update_success else {}
+        if update_cost(self.db, now, data):
+            self.store.async_delay_save(lambda: self.db, 10)
         forecasts = {key: forecast(self.hass, suffix, now) for key, suffix in FORECASTS.items()}
         if now.minute < 5 or (now.hour == 21 and now.minute >= 55):
             record(self.db, now, data.get("total_load"), data.get("total_pv_gen"), forecasts["tomorrow"])

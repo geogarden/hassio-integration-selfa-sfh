@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.helpers.entity import EntityCategory
 
+from .chart_data import readings
 from .const import BATTERY_STATES, WORK_STATES
 from .controls import CONTROLS
 from .entity import SelfaEntity
@@ -17,6 +18,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(
         [SelfaRegisterSensor(coordinator, reg) for reg in coordinator.registers]
         + [PlanSensor(coordinator, key) for key in METRICS]
+        + [ChartSensor(coordinator, key) for key in CHARTS]
         + [
             SelfaStateSensor(coordinator, "working_status", "working_status_raw", WORK_STATES),
             SelfaStateSensor(coordinator, "battery_mode", "battery_mode_raw", BATTERY_STATES),
@@ -117,4 +119,43 @@ class PlanSensor(SelfaEntity, SensorEntity):
             values = self.coordinator.observation.values
             attrs.update(hourly_kwh_tomorrow=values["hourly"], calibration_days=values["pairs"],
                          observation_only=True)
+        return attrs
+
+
+CHARTS = {
+    "pv": ("Wykres – moc PV", "kW"),
+    "home": ("Wykres – moc domu", "kW"),
+    "grid": ("Wykres – bilans sieci", "kW"),
+    "battery": ("Wykres – moc baterii", "kW"),
+    "soc": ("Wykres – poziom baterii", "%"),
+    "base": ("Koszt bez instalacji od startu", "PLN"),
+    "bill": ("Koszt poboru od startu", "PLN"),
+    "saving": ("Oszczędność szacowana od startu", "PLN"),
+}
+
+
+class ChartSensor(SelfaEntity, SensorEntity):
+    def __init__(self, coordinator, metric):
+        super().__init__(coordinator, "chart_" + metric)
+        self.metric = metric
+        self.entity_id = "sensor.selfa_chart_" + metric
+        self._attr_translation_key = None
+        self._attr_name, self._attr_native_unit_of_measurement = CHARTS[metric]
+        money = self._attr_native_unit_of_measurement == "PLN"
+        self._attr_state_class = SensorStateClass.TOTAL if money else SensorStateClass.MEASUREMENT
+        self._attr_suggested_display_precision = 2 if money else (1 if metric == "soc" else 3)
+
+    @property
+    def native_value(self):
+        return readings(self.coordinator.data or {}, self.coordinator.observation.db).get(self.metric)
+
+    @property
+    def available(self):
+        return self.coordinator.last_update_success and self.native_value is not None
+
+    @property
+    def extra_state_attributes(self):
+        attrs = super().extra_state_attributes
+        if self.metric == "saving":
+            attrs["pominiete_okresy"] = self.coordinator.observation.db.get("chart_v1", {}).get("gaps", 0)
         return attrs

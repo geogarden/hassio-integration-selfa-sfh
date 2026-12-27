@@ -2,7 +2,7 @@
 
 <img src="custom_components/selfa_sfh/brand/icon.png" alt="Selfa SFH" width="96">
 
-Wersja **2.5.0**. Bezpośrednie połączenie z falownikiem Selfa SFH przez
+Wersja **2.5.1**. Bezpośrednie połączenie z falownikiem Selfa SFH przez
 bramkę Ethernet/Wi-Fi ↔ RS485. ESPHome nie jest potrzebne.
 
 ```mermaid
@@ -229,3 +229,11 @@ Model pobiera pierwsze wskazania liczników 31114 i 31112 w ciągu pierwszych pi
 Prognoza na następny dzień jest zapamiętywana między 21:55 a 22:00. Po co najmniej trzech pełnych parach z prognozą od 1 kWh korekta to iloraz sum produkcji i prognoz ograniczony do 50–150%. Atrybuty decyzji pokazują liczbę par i profil na jutro.
 
 Zalecenia orientacyjne są dostosowane do 10,66 kWh, rezerwy 20% i szacowanej sprawności rozładowania 95%. Rano 06–13 model uwzględnia do 45% skorygowanej prognozy dobowej, maksymalnie zużycie 09–13. Po południu 15–22 uwzględnia do 40% skorygowanej pozostałej produkcji, maksymalnie zużycie 15–18. To przybliżenia dla dwóch połaci bliskich południu. Nocny cel dotyczy następnego poranka, do 06:00 bieżącego dnia. Cel popołudniowy jest dostępny od 12:00 do 15:00. W dzień wolny rekomendacja dla tej doby równa się aktualnemu SOC. Zalecenia nie uwzględniają ograniczeń mocy ładowania. Prognozy nigdy nie wymuszają rozładowania.
+
+## Wykresy 2.5.1
+
+Po aktualizacji uruchom ponownie Home Assistant. Na pulpicie wybierz Edytuj → Dodaj kartę → Ręcznie i wklej [Selfa-wykresy.yaml](Selfa-wykresy.yaml). Karta korzysta z ośmiu sensorów selfa_chart_* i standardowych kart HA. Przy kilku falownikach lub konflikcie nazw sprawdź identyfikatory encji. Historia wymaga rejestracji encji w Recorder. Statystyki przyrastają od instalacji, pierwsza doba będzie niepełna.
+
+Dodatnia moc sieci oznacza pobór, dodatnia moc baterii ładowanie. Moc domu to bilans AC przy założeniu dodatniego eksportu licznika. Domyślne stawki zmienne brutto G12w to 1,299 i 0,649 zł/kWh, przykładowe dane z listopada 2026. Stałe HIGH, LOW i EXPORT_SIGN w chart_data.py są wspólne dla instalacji. Sprawdź zgodność z taryfą i kierunkiem licznika. Aktualizacja zastępuje lokalne modyfikacje.
+
+Wykres dzienny pokazuje zmianę sumy szacowanych oszczędności całej instalacji. Dla kolejnych próbek różnicę przyrostów liczników zużycia domu i poboru z sieci mnożymy przez stawkę w połowie okresu. Ładowanie z sieci może dać ujemny wynik. Obliczenia pomijają rozliczenie sald godzinowych, sprzedaż, depozyt, opłaty stałe, amortyzację oraz zmianę zapasu baterii. Reset, duży skok lub przerwa ponad 10 minut powoduje pominięcie okresu. Atrybut pominiete_okresy pokazuje liczbę takich zdarzeń.

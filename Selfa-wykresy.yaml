@@ -1,0 +1,42 @@
+type: vertical-stack
+cards:
+  - type: history-graph
+    title: Praca instalacji • 24 h
+    hours_to_show: 24
+    entities:
+      - entity: sensor.selfa_chart_pv
+        name: PV
+      - entity: sensor.selfa_chart_home
+        name: Dom
+      - entity: sensor.selfa_chart_grid
+        name: Sieć (+ pobór / − eksport)
+  - type: statistics-graph
+    title: Szacowana oszczędność • PLN dziennie
+    chart_type: bar
+    period: day
+    days_to_show: 14
+    stat_types: [change]
+    entities:
+      - entity: sensor.selfa_chart_saving
+        name: Oszczędność
+  - type: entities
+    title: Od startu pomiaru • G12w
+    show_header_toggle: false
+    entities:
+      - entity: sensor.selfa_chart_base
+        name: Bez PV i magazynu
+        icon: mdi:home-lightning-bolt-outline
+      - entity: sensor.selfa_chart_bill
+        name: Pobór z sieci
+        icon: mdi:transmission-tower
+      - entity: sensor.selfa_chart_saving
+        name: Szacowana oszczędność
+        icon: mdi:piggy-bank-outline
+  - type: history-graph
+    title: Magazyn Dyness • 24 h
+    hours_to_show: 24
+    entities:
+      - entity: sensor.selfa_chart_soc
+        name: Naładowanie
+      - entity: sensor.selfa_chart_battery
+        name: Moc (+ ładowanie / − rozładowanie)

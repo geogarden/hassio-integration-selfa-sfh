@@ -253,6 +253,8 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path):
             gateway.words.setdefault(address, 0)
     gateway.words[10105] = 2
     gateway.words[33000] = 8750
+    gateway.words[31115] = 1000
+    gateway.words[31105] = 500
     assert await async_setup_component(hass, "selfa_sfh", {})
     entry = make_entry(gateway, options={"request_delay": 0})
     await hass.config_entries.async_add(entry)
@@ -262,6 +264,10 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path):
     assert len(states) > 183
     assert next(state for state in states if state.attributes["selfa_key"] == "soc").state == "87.5"
     plan = {state.attributes["selfa_key"]: state for state in states}
+    for key in ("pv", "home", "grid", "battery", "soc", "base", "bill", "saving"):
+        assert plan["chart_" + key].entity_id == "sensor.selfa_chart_" + key
+    assert float(plan["chart_soc"].state) == 87.5
+    assert float(plan["chart_saving"].state) == 0
     assert plan["plan_learning"].state == "on"
     assert plan["plan_observation"].state == "on"
     assert plan["plan_weather"].state == "off"
