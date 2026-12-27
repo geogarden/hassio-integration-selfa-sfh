@@ -3,7 +3,6 @@ from datetime import datetime, timedelta, timezone
 
 from .billing import METERS
 from .chart_data import LOW, ZONE, rate
-from .planner import energy
 
 
 def increments(rows):
