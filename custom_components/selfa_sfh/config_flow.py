@@ -152,6 +152,7 @@ class SelfaOptionsFlow(config_entries.OptionsFlow):
         )
         schema = schema.extend({
             vol.Required("control_power_limit_kw", default=data.get("control_power_limit_kw", 0)): vol.All(vol.Coerce(float), vol.Range(min=0, max=327.67)),
+            vol.Required("whole_house_backup", default=data.get("whole_house_backup", False)): bool,
             vol.Required("service_controls", default=data.get("service_controls", False)): bool,
             vol.Required("ems_controls", default=data.get("ems_controls", False)): bool,
         })

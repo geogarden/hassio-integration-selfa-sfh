@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 
-from .chart_data import update_cost
+from .chart_data import house_data, update_cost
 from .planner import energy, recommend, record
 
 ZONE = ZoneInfo("Europe/Warsaw")
@@ -46,7 +46,9 @@ class Observation:
     def __init__(self, hass, coordinator):
         self.hass = hass
         self.coordinator = coordinator
-        self.store = Store(hass, 1, "selfa_sfh.planner." + coordinator.entry.entry_id)
+        self.backup = coordinator.entry.options.get("whole_house_backup", False)
+        suffix = ".backup" if self.backup else ""
+        self.store = Store(hass, 1, "selfa_sfh.planner." + coordinator.entry.entry_id + suffix)
         self.values = {}
         self.minute = None
 
@@ -64,13 +66,15 @@ class Observation:
             return
         self.minute = minute if c.last_update_success else None
         data = (c.data or {}) if c.last_update_success else {}
+        data = house_data(data, self.backup)
         if update_cost(self.db, now, data):
             self.store.async_delay_save(lambda: self.db, 10)
         forecasts = {key: forecast(self.hass, suffix, now) for key, suffix in FORECASTS.items()}
         if now.minute < 5 or (now.hour == 21 and now.minute >= 55):
             record(self.db, now, data.get("total_load"), data.get("total_pv_gen"), forecasts["tomorrow"])
             self.store.async_delay_save(lambda: self.db, 5)
-        self.values = recommend(now, self.db, forecasts, data.get("soc"))
+        self.values = recommend(now, self.db, forecasts, data.get("soc"),
+                                data.get("setting_52503") if data.get("setting_52502") == 1 else None)
 
     async def set_flag(self, key, value):
         self.db[key] = value

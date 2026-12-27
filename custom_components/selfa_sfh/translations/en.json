@@ -43,6 +43,7 @@
           "request_delay": "Delay between requests (ms)",
           "timeout": "Response timeout (seconds)",
           "control_power_limit_kw": "Commissioned power ceiling for writes (kW/kVA; 0 disables power writes)",
+          "whole_house_backup": "Whole house on BACKUP output",
           "service_controls": "Enable service setting writes",
           "ems_controls": "Allow expert EMS mode selection"
         },

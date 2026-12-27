@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.helpers.entity import EntityCategory
 
-from .chart_data import readings
+from .chart_data import house_data, readings
 from .const import BATTERY_STATES, WORK_STATES
 from .controls import CONTROLS
 from .entity import SelfaEntity
@@ -147,7 +147,8 @@ class ChartSensor(SelfaEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return readings(self.coordinator.data or {}, self.coordinator.observation.db).get(self.metric)
+        obs = self.coordinator.observation
+        return readings(house_data(self.coordinator.data or {}, obs.backup), obs.db).get(self.metric)
 
     @property
     def available(self):

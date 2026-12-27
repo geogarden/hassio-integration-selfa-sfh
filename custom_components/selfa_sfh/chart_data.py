@@ -50,7 +50,9 @@ def readings(data, db):
         out["grid"] = -EXPORT_SIGN * meter
         if ac is not None:
             out["home"] = max(0, round(ac + out["grid"], 3))
-    if bat is not None and (mode in (1, 2) or bat == 0):
+    if "home_backup" in data:
+        out["home"] = data["home_backup"]
+    if bat is not None and (mode in (0, 1) or bat == 0):
         out["battery"] = abs(bat) if mode == 1 else -abs(bat)
     ledger = db.get("chart_v1")
     if ledger and data.get("total_load") and data.get("total_purch_grid"):
@@ -58,3 +60,11 @@ def readings(data, db):
         out["bill"] = round(ledger["bill"], 4)
         out["saving"] = round(ledger["base"] - ledger["bill"], 4)
     return out
+
+
+def house_data(data, backup):
+    """Provide model inputs without changing any raw sensors."""
+    if not backup:
+        return data
+    return {**data, "total_load": data.get("total_backup"),
+            "home_backup": data.get("backup_total_p")}

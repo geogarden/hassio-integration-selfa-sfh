@@ -43,6 +43,7 @@
           "request_delay": "Przerwa między zapytaniami (ms)",
           "timeout": "Limit odpowiedzi (sekundy)",
           "control_power_limit_kw": "Limit mocy instalacji dla zapisów (kW/kVA; 0 = brak zapisu)",
+          "whole_house_backup": "Cały dom na wyjściu BACKUP",
           "service_controls": "Włącz zapisy ustawień serwisowych",
           "ems_controls": "Zezwól na wybór trybów EMS (sterowanie eksperckie)"
         },

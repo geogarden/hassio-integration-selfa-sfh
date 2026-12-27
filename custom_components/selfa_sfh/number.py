@@ -27,8 +27,15 @@ class SelfaNumber(SelfaControlEntity, NumberEntity):
         return min(self.control.maximum, self.coordinator.power_limit) if self.control.power else self.control.maximum
 
     @property
+    def available(self):
+        return super().available and self.native_value is not None
+
+    @property
     def native_value(self):
-        return self.control_value()
+        value = self.control_value()
+        if self.control.key.startswith("period_") and value is not None and not 0 <= value <= 100:
+            return None
+        return value
 
     async def async_set_native_value(self, value):
         await self.write(value)

@@ -67,7 +67,7 @@ def profile(rows, working):
             / sum(w for w, _ in groups) for i in range(24)]
 
 
-def recommend(now, db, forecasts, soc):
+def recommend(now, db, forecasts, soc, reserve=0.20):
     today = now.date()
     rows = history(db, today)
     pairs = [(sum(pv), f) for _, _, _, pv, f in rows if pv and f and f >= 1]
@@ -94,10 +94,14 @@ def recommend(now, db, forecasts, soc):
     if energy(soc) is None or float(soc) > 100:
         out["reason"] = "Brak aktualnego SOC"
         return out
+    if energy(reserve) is None or float(reserve) > 1:
+        out["reason"] = "Brak aktywnego progu ochrony SOC on-grid"
+        return out
+    floor = round(float(reserve) * 100, 1)
     soc = float(soc)
     def goal(demand, generation, working):
         need = max(0, demand - generation)
-        minimum = min(100, 20 + ceil(100 * need / (10.66 * 0.95)))
+        minimum = min(100, floor + ceil(100 * need / (10.66 * 0.95)))
         return max(soc, minimum) if working else soc
 
     # Early demand cannot be covered by midday generation.

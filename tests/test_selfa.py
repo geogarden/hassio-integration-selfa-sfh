@@ -234,7 +234,8 @@ async def test_setup_and_unload_lifecycle(hass, gateway):
 
 
 @pytest.mark.asyncio
-async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path):
+@pytest.mark.parametrize("backup", [False, True])
+async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path, backup):
     """Load the custom integration and all real entity platforms, not stubs."""
     from pathlib import Path
 
@@ -253,10 +254,13 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path):
             gateway.words.setdefault(address, 0)
     gateway.words[10105] = 2
     gateway.words[33000] = 8750
+    gateway.words[30231] = 681
+    gateway.words[30259] = 678
+    gateway.words[31107] = 2000
     gateway.words[31115] = 1000
     gateway.words[31105] = 500
     assert await async_setup_component(hass, "selfa_sfh", {})
-    entry = make_entry(gateway, options={"request_delay": 0})
+    entry = make_entry(gateway, options={"request_delay": 0, "whole_house_backup": backup})
     await hass.config_entries.async_add(entry)
     await hass.async_block_till_done()
     assert entry.state.value == "loaded"
@@ -266,6 +270,9 @@ async def test_real_home_assistant_platform_setup(hass, gateway, tmp_path):
     plan = {state.attributes["selfa_key"]: state for state in states}
     for key in ("pv", "home", "grid", "battery", "soc", "base", "bill", "saving"):
         assert plan["chart_" + key].entity_id == "sensor.selfa_chart_" + key
+    assert float(plan["chart_home"].state) == (0.681 if backup else 0)
+    assert float(plan["chart_battery"].state) == -0.678
+    assert entry.runtime_data.observation.db["chart_v1"]["last"][1] == (200 if backup else 100)
     assert float(plan["chart_soc"].state) == 87.5
     assert float(plan["chart_saving"].state) == 0
     assert plan["plan_learning"].state == "on"
