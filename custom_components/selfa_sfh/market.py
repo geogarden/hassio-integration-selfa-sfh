@@ -164,14 +164,7 @@ class Market:
         if "started" not in book:
             book["started"] = min([int(k) for k in book["rows"]] + [int(now.timestamp())])
         sample(book, now, data, prices)
-        grid = energy(data.get("total_purch_grid"))
-        if out["operator_in"] is not None and grid is not None:
-            pair = [out["operator_in"], grid]
-            anchor = book.setdefault("anchor", pair)
-            if any(x < y for x, y in zip(pair, anchor)):
-                book["anchor"] = pair
-            else:
-                out["compare"] = round(pair[0] - anchor[0] - pair[1] + anchor[1], 3)
+        out["compare"] = book.get("aligned", {}).get("difference")
         out.update(summarize(book, now, self.rates, self.options))
         elapsed = out["hours"] + out["missing"]
         first = int(now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp())

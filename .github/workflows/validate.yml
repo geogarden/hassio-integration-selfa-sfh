@@ -715,3 +715,47 @@ jobs:
           fi
           gh release create v2.6.1 Selfa-wykresy.yaml selfa-sfh-2.6.1.zip selfa-sfh-2.6.1.zip.sha256 \
             --target "$SOURCE_SHA" --title "Selfa SFH 2.6.1" --notes-file release-notes.md --latest
+
+  release_2_6_2:
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release 2.6.2: Modbus diagnostics and aligned billing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import json; assert json.load(open("custom_components/selfa_sfh/manifest.json"))["version"] == "2.6.2"'
+          git archive --format=zip HEAD custom_components/selfa_sfh Selfa-wykresy.yaml > selfa-sfh-2.6.2.zip
+          unzip -t selfa-sfh-2.6.2.zip
+          sha256sum selfa-sfh-2.6.2.zip > selfa-sfh-2.6.2.zip.sha256
+          cat > release-notes.md <<'NOTES'
+          ## Selfa SFH 2.6.2
+
+          - Jedna ponowna próba FC03 po błędzie transportu. Bez ponawiania zapisów i wyjątków rejestru.
+          - Skuteczność, błędy i średni czas poprawnych odczytów z ostatnich 24 h od uruchomienia integracji. Każda próba liczona oddzielnie. Historia 20 ostatnich zmian General i ToU od uruchomienia.
+          - Ręczna synchronizacja RTC sprawdza ponownie odczyt po sekundzie przy błędnej dacie lub odchyleniu ponad 3 s. Szczegóły w atrybucie checks.
+          - Atrybut control_status czujników 50009 i 50210 wyjaśnia blokady. Uprawnienia i automatyka pogodowa pozostają bez zmian.
+          - Porównanie poboru Energa minus SELFA w bieżącym miesiącu wymaga statystyk Recorder dla obu stref jednego licznika i SELFA. Tylko wspólne zakończone godziny. Sprawdź aligned_import i liczbę brakujących godzin.
+          - Atrybut valuation przy wycenie i brakach RCE pokazuje 24 ostatnie godziny z eksportem netto. Cena efektywna uwzględnia zerowanie ujemnych cen. Wartość w PLN to kWh × cena w PLN/MWh × 1,23 / 1000. estimated_split oznacza szacowany podział na kwadranse.
+          Paczka ZIP zawiera custom_components/selfa_sfh do instalacji ręcznej.
+          NOTES
+      - name: Publish tested release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v2.6.2 >/dev/null 2>&1; then
+            echo 'Release already exists.'
+            exit 0
+          fi
+          gh release create v2.6.2 Selfa-wykresy.yaml selfa-sfh-2.6.2.zip selfa-sfh-2.6.2.zip.sha256 \
+            --target "$SOURCE_SHA" --title "Selfa SFH 2.6.2" --notes-file release-notes.md --latest

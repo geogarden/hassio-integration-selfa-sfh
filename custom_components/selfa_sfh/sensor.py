@@ -73,6 +73,16 @@ class SelfaRegisterSensor(SelfaEntity, SensorEntity):
         if reg.key in ("fault_flag1", "fault_flag2", "fault_flag3", "arm_fault_flag", "bms_error_code", "bms_warn_code"):
             attrs.update(fault_attributes(reg.key, value))
         for control in CONTROLS:
+            if control.address == reg.address and reg.address in (50009, 50210):
+                c = self.coordinator
+                if not c.last_update_success or c.control_raw(reg.address) is None:
+                    attrs["control_status"] = "Brak bieżącego odczytu"
+                elif control.power and c.power_limit <= 0:
+                    attrs["control_status"] = "Brak dodatniego limitu sterowania mocą"
+                elif control.advanced and not c.service_controls:
+                    attrs["control_status"] = "Sterowanie serwisowe wyłączone"
+                else:
+                    attrs["control_status"] = "Dozwolone przez integrację, sprawdź włączenie encji w HA"
             if control.address == reg.address and control.kind == "select" and isinstance(value, int):
                 attrs["decoded_option"] = control.decode(value)
                 if (control.key.startswith("period_") and control.key.endswith("_source")
@@ -126,6 +136,12 @@ class PlanSensor(SelfaEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         attrs = super().extra_state_attributes
+        if self.metric in ("credit", "unpriced", "compare", "history_status"):
+            book = self.coordinator.observation.db.get("billing", {})
+            if self.metric in ("compare", "history_status"):
+                attrs["aligned_import"] = book.get("aligned", {})
+            else:
+                attrs.update(export_hours=book.get("export_hours"), valuation=book.get("valuation", []))
         if self.metric == "estimate":
             coverage = self.coordinator.observation.values.get("coverage")
             attrs.update(coverage_pct=coverage, partial_month=coverage is not None and coverage < 90)
@@ -179,7 +195,12 @@ class ChartSensor(SelfaEntity, SensorEntity):
         return attrs
 
 
+BUS_UNITS = {"quality": "%", "latency": "ms", "failures": None}
 DIAGNOSTICS = {
+    "quality": "Modbus – skuteczność odczytów 24 h",
+    "latency": "Modbus – średni czas odpowiedzi 24 h",
+    "failures": "Modbus – błędy odczytu 24 h",
+    "modes": "Historia zmian General i ToU",
     "sync_status": "Status synchronizacji zegara",
     "sync_last": "Ostatnia udana synchronizacja zegara",
     "date": "Data falownika",
@@ -198,6 +219,8 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
         self._attr_translation_key = None
         self._attr_name = label
         self.item = item
+        if item in BUS_UNITS:
+            self._attr_native_unit_of_measurement = BUS_UNITS[item]
         if item == "sync_last":
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
         if item == "offset":
@@ -206,6 +229,10 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
     @property
     def native_value(self):
         c = self.coordinator
+        if self.item in BUS_UNITS:
+            return c.client.diagnostics()[self.item]
+        if self.item == "modes":
+            return c.last_mode or "Brak danych"
         if self.item == "sync_status":
             return c.sync_info.get("status", "Brak prób")
         if self.item == "sync_last":
@@ -219,7 +246,7 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
 
     @property
     def available(self):
-        if self.item in ("sync_last", "sync_status"):
+        if self.item in ("sync_last", "sync_status", *BUS_UNITS):
             return True
         return self.coordinator.last_update_success and self.native_value is not None
 
@@ -229,6 +256,10 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
         c = self.coordinator
         if self.item == "sync_status":
             attrs.update(c.sync_info)
+        if self.item == "modes":
+            attrs["history"] = c.mode_history
+        if self.item == "failures":
+            attrs.update(c.client.diagnostics())
         if self.item.isdigit():
             attrs.update(c.periods.get(int(self.item), (None, {}))[1])
         elif self.item == "errors":

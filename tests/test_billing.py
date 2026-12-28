@@ -20,6 +20,8 @@ def test_billing():
     rates = {str(h): -100, str(h + 900): 500}
     result = summarize(book, now, rates, {})
     assert result["credit"] == .82 and result["deposit"] == .82
+    assert book["valuation"][0]["credit_pln"] == .82
+    assert book["valuation"][0]["effective_pln_mwh"] == 333.333
     assert result["month_cost"] == 0
     assert result["hours"] == 1 and result["missing"] == 0
     book["rows"][str(h)][0] = 3599

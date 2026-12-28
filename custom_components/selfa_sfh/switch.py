@@ -109,8 +109,9 @@ class G12wSwitch(SelfaEntity, SwitchEntity, RestoreEntity):
                             self.status = status
                             if status == "blocked":
                                 self._attr_is_on = False
-                        if c.control_raw(MODE.address) != raw:
-                            c._store_confirmed(MODE.address, raw)
+                        if status == "confirmed" or c.control_raw(MODE.address) != raw:
+                            reason = "Harmonogram G12w" if status == "confirmed" else "Odczyt przed decyzją G12w"
+                            c._store_confirmed(MODE.address, raw, reason)
             except (SelfaConnectionError, SelfaRegisterError, ValueError, OSError) as exc:
                 if self._attr_is_on and self.status != "error":
                     _LOGGER.warning("G12w: %s", exc)

@@ -98,6 +98,7 @@ def summarize(book, now, rates, options):
     elapsed = (hour - int(first.timestamp())) // 3600
     out = dict.fromkeys(("peak", "offpeak", "export", "pv_saved", "bat_saved",
                          "credit", "unpriced", "month_cost", "today_cost"), 0.)
+    details = []
     count = 0
     active = 0.
     for key, (seconds, buy, sell, home, pv, quarters, price) in book["rows"].items():
@@ -120,13 +121,22 @@ def summarize(book, now, rates, options):
         out["pv_saved"] += (home - without_battery) * price
         out["bat_saved"] += (without_battery - net) * price
         if sent:
+            value = missing = 0.
             for i, amount in enumerate(quarters):
                 rce = rates.get(str(h + i * 900))
                 share = sent * amount / sell
                 if rce is None:
+                    missing += share
                     out["unpriced"] += share
                 else:
-                    out["credit"] += share * max(0., rce) * .00123
+                    value += share * max(0., rce) * .00123
+            out["credit"] += value
+            details.append((h, dict(hour=at.isoformat(), net_kwh=round(sent, 6),
+                estimated_split=key in book.get("from_ha", {}),
+                effective_pln_mwh=None if missing else round(value / sent / .00123, 3),
+                missing_kwh=round(missing, 6), credit_pln=None if missing else round(value, 6))))
+    book["valuation"] = [row for _, row in sorted(details, reverse=True)[:24]]
+    book["export_hours"] = len(details)
     out.update(hours=count, missing=max(0, elapsed - count))
     if not count:
         return {"hours": 0, "missing": elapsed}

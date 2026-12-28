@@ -77,3 +77,17 @@ def test_pse_http():
     assert "$top" not in session.get.call_args.kwargs["params"]
     session.get.side_effect = ClientConnectorError(None, socket.gaierror(-3, "DNS"))
     assert asyncio.run(read_day(session, day.date())) == ({}, "DNS")
+
+
+def test_common_closed_hours_only():
+    from custom_components.selfa_sfh.backfill import aligned_import
+
+    now = datetime(2026, 12, 1, 2, tzinfo=ZONE)
+    t = int(now.timestamp())
+    data = {"total_purch_grid": {t-7200: 1, t-3600: 2, t: 4},
+            "s1": {t-7200: 0, t-3600: 1, t: 4}, "s2": {t-7200: 1.2, t: 8}}
+    result = aligned_import(data, now)
+    assert result["hours"] == result["missing"] == 1
+    assert result["difference"] == .2
+    data.pop("s2")
+    assert aligned_import(data, now) == {}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter, deque
 
 from pymodbus.client import AsyncModbusTcpClient, AsyncModbusUdpClient
 from pymodbus.exceptions import ModbusException
@@ -41,6 +42,36 @@ class SelfahybridModbusClient:
         self._client = None
         self._lock = asyncio.Lock()
         self._last_request = 0.0
+        self._minutes = deque()
+        self._totals = Counter()
+
+    def _trim(self, minute):
+        while self._minutes and self._minutes[0][0] <= minute - 1440:
+            self._totals.subtract(self._minutes.popleft()[1])
+
+    def _record(self, outcome):
+        minute = int(time.monotonic() // 60)
+        self._trim(minute)
+        if not self._minutes or self._minutes[-1][0] != minute:
+            self._minutes.append((minute, Counter()))
+        bucket = self._minutes[-1][1]
+        bucket[outcome] += 1
+        self._totals[outcome] += 1
+        if outcome == "ok":
+            ms = (time.monotonic() - self._sent_at) * 1000
+            bucket["ms"] += ms
+            self._totals["ms"] += ms
+
+    def diagnostics(self):
+        self._trim(int(time.monotonic() // 60))
+        counts = self._totals
+        ok = counts["ok"]
+        errors = counts["transport"] + counts["exception"]
+        attempts = ok + errors
+        return dict(quality=round(100 * ok / attempts, 3) if attempts else None,
+                    latency=round(counts["ms"] / ok, 2) if ok else None,
+                    failures=errors, attempts=attempts, transport=counts["transport"],
+                    exceptions=counts["exception"], recovered=counts["recovered"])
 
     def _create_client(self):
         kwargs = {"host": self.host, "port": self.port, "timeout": self.timeout, "retries": 0}
@@ -85,6 +116,7 @@ class SelfahybridModbusClient:
         delay = self.request_delay - (time.monotonic() - self._last_request)
         if delay > 0:
             await asyncio.sleep(delay)
+        self._sent_at = time.monotonic()
         try:
             async with asyncio.timeout(self.timeout + 1):
                 response = await getattr(self._client, method)(device_id=self.slave_id, **kwargs)
@@ -106,22 +138,40 @@ class SelfahybridModbusClient:
             raise SelfaRegisterError(kwargs["address"], code)
         return response
 
+    async def _read(self, address, count):
+        for attempt in range(2):
+            try:
+                response = await self._exchange("read_holding_registers", address=address, count=count)
+                if len(response.registers) != count:
+                    raise SelfaConnectionError(f"Short response at {address}")
+            except SelfaRegisterError:
+                self._record("exception")
+                raise
+            except SelfaConnectionError:
+                self._record("transport")
+                self._close()
+                if attempt:
+                    raise
+                await asyncio.sleep(0.25)
+            else:
+                self._record("ok")
+                if attempt:
+                    self._record("recovered")
+                return list(response.registers)
+
     async def read_registers(self, address: int, count: int) -> list[int]:
-        """Read function 03 with the document's addresses, no -1 offset."""
+        """One retry only for FC03 transport failures."""
         async with self._lock:
-            response = await self._exchange("read_holding_registers", address=address, count=count)
-            if len(response.registers) != count:
-                raise SelfaConnectionError(f"Short response at {address}")
-            return list(response.registers)
+            return await self._read(address, count)
 
     async def write_and_confirm(self, address: int, value: int) -> int:
         """Write and confirm under one lock; caller enforces the allowlist."""
         async with self._lock:
             await self._exchange("write_register", address=address, value=value)
-            response = await self._exchange("read_holding_registers", address=address, count=1)
-            if len(response.registers) != 1 or response.registers[0] != value:
+            confirmed = (await self._read(address, 1))[0]
+            if confirmed != value:
                 raise SelfaConnectionError("Inverter did not confirm the requested switch state")
-            return response.registers[0]
+            return confirmed
 
 
     async def write_command(self, address: int, value: int) -> None:

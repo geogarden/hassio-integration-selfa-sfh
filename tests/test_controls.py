@@ -136,6 +136,7 @@ async def test_clock_confirmed_and_no_automatic_sync(hass, gateway, protocol):
         assert gateway.requests == [(16, 20000, 3, 247), (3, 10100, 3, 247)]
         assert [gateway.words[20000 + i] for i in range(3)] == [0x1A0C, 0x1B13, 0x0C21]
         assert coord.clock["offset"] == 0
+        assert len(coord.sync_info["checks"]) == 1
         assert coord.sync_info["status"] == "OK"
         gateway.reject_writes = True
         with pytest.raises(HomeAssistantError, match="FC16.*exception 2"):
@@ -186,3 +187,39 @@ def test_all_controls_have_names_and_translated_enum_states():
                     with pytest.raises(ValueError):
                         control.encode('not_applicable')
                 assert set(item['state']) == expected
+
+
+@pytest.mark.asyncio
+async def test_read_retry_and_history(hass, gateway):
+    from custom_components.selfa_sfh.modbus_client import SelfaConnectionError, SelfaRegisterError
+
+    coord, bus = await prepared(hass, gateway)
+    try:
+        exchange = bus._exchange
+
+        async def flaky(method, **kwargs):
+            if mock.await_count == 1:
+                raise SelfaConnectionError("timeout")
+            return await exchange(method, **kwargs)
+
+        with patch.object(bus, "_exchange", side_effect=flaky) as mock:
+            assert await bus.read_registers(10105, 1) == [2]
+            assert mock.await_count == 2
+        assert bus.diagnostics()["recovered"] == 1
+        with patch.object(bus, "_exchange", side_effect=SelfaRegisterError(50000, 2)) as mock:
+            with pytest.raises(SelfaRegisterError):
+                await bus.read_registers(50000, 1)
+            assert mock.await_count == 1
+        with patch.object(bus, "_exchange", side_effect=SelfaConnectionError("timeout")) as mock:
+            with pytest.raises(SelfaConnectionError):
+                await bus.write_and_confirm(50000, 257)
+            assert mock.await_count == 1
+        coord.observe_mode(257)
+        coord.observe_mode(1024, "G12w")
+        coord.observe_mode(1024)
+        assert coord.mode_history[-1]["reason"] == "G12w"
+        assert bus.diagnostics()["quality"] < 100
+        bus._trim(bus._minutes[-1][0] + 1440)
+        assert bus.diagnostics()["attempts"] == 0
+    finally:
+        await bus.disconnect()

@@ -59,13 +59,37 @@ def merge(db, now, series, prices):
             history[day.date().isoformat()] = [load, [pv[t] for t in hours] if all(t in pv for t in hours) else None]
 
 
+def aligned_import(series, now):
+    first = int(now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp())
+    end = int(now.timestamp()) // 3600 * 3600
+    grid, one, two = (series.get(k, {}) for k in ("total_purch_grid", "s1", "s2"))
+    common = sorted(t for t in grid.keys() & one.keys() & two.keys() if first <= t < end)
+    if not common:
+        return {}
+    operator = sum(one[t] + two[t] for t in common)
+    inverter = sum(grid[t] for t in common)
+    return dict(hours=len(common), missing=(end-first)//3600-len(common),
+                start=datetime.fromtimestamp(common[0], ZONE).isoformat(),
+                end_exclusive=datetime.fromtimestamp(common[-1]+3600, ZONE).isoformat(),
+                energa_kwh=round(operator, 6), selfa_kwh=round(inverter, 6),
+                difference=round(operator - inverter, 3))
+
+
 async def restore(obs, now, prices):
     from homeassistant.components.recorder import get_instance
     from homeassistant.components.recorder.statistics import statistics_during_period
     from homeassistant.helpers import entity_registry as er
 
     registry = er.async_get(obs.hass)
-    ids = {}
+    groups = {}
+    for entry in getattr(registry, "entities", {}).values():
+        if entry.platform != "energa_mobile" or entry.disabled_by is not None:
+            continue
+        for n in ("1", "2"):
+            suffix = f"_import_{n}_stats"
+            if entry.unique_id.endswith(suffix):
+                groups.setdefault(entry.unique_id[:-len(suffix)], {})["s" + n] = entry.entity_id
+    ids = next(iter(groups.values())) if len(groups) == 1 else {}
     for key in METERS:
         source = "total_backup" if key == "total_load" and obs.backup else key
         unique = obs.coordinator.entry.entry_id + "_" + source
@@ -80,6 +104,7 @@ async def restore(obs, now, prices):
     data = await get_instance(obs.hass).async_add_executor_job(
         statistics_during_period, obs.hass, start.astimezone(timezone.utc) - timedelta(hours=1),
         end, set(ids.values()), "hour", {"energy": "kWh"}, {"sum"})
-    series = {key: increments(data.get(ids.get(key), [])) for key in METERS}
+    series = {key: increments(data.get(ids.get(key), [])) for key in (*METERS, "s1", "s2")}
+    obs.db["billing"]["aligned"] = aligned_import(series, now)
     merge(obs.db, now, series, prices)
     return "Godziny HA • " + " / ".join(str(len(series[k])) for k in METERS) + " (pobór, oddanie, dom, PV)"

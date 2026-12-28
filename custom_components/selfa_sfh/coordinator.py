@@ -64,6 +64,8 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self.last_success = None
         self.rtc_sample = None
         self.clock = {}
+        self.mode_history = []
+        self.last_mode = None
         self.sync_store = Store(hass, 1, f"{DOMAIN}.clock.{entry.entry_id}")
         self.sync_info = {}
         self.periods = {}
@@ -110,6 +112,7 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
                 return
             if not self.active_polling:
                 return
+            self.observe_mode(raw)
             recovered = self.read_errors.pop("50000", None)
             key = self._register_by_address[50000].key
             self.unsupported.discard(key)
@@ -178,6 +181,8 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             values = {register.key: decode_value(register, words) for register in selected}
             if values.get("working_status_raw") is None:
                 raise UpdateFailed("No working status returned by the inverter (10105)")
+            if 50000 in words:
+                self.observe_mode(words[50000])
             self.clock = clock_snapshot(words, self.rtc_sample)
             if slow_due:
                 self._slow_values = {
@@ -225,7 +230,16 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
                 and (not control.power or self.power_limit > 0)
                 and (control.key != "battery_protocol_control" or self.control_raw(52500) == 1))
 
-    def _store_confirmed(self, address, raw):
+    def observe_mode(self, raw, reason="Odczyt Modbus, przyczyna nieznana"):
+        mode = BY_KEY["operating_mode"].decode(raw)
+        if mode != self.last_mode and self.last_mode in ("general", "tou") and mode in ("general", "tou"):
+            self.mode_history = [*self.mode_history[-19:], {
+                "at": dt_util.now().isoformat(), "from": self.last_mode, "to": mode, "reason": reason}]
+        self.last_mode = mode
+
+    def _store_confirmed(self, address, raw, reason="Sterowanie HA"):
+        if address == 50000:
+            self.observe_mode(raw, reason)
         reg = self._register_by_address[address]
         value = raw - 65536 if reg.data_type == "I16" and raw & 32768 else raw
         value = value / reg.divisor if reg.divisor != 1 else value
@@ -280,10 +294,21 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
                 info["stage"] = "FC16 20000–20002"
                 await self.client.write_clock(now)
                 info["stage"] = "FC03 10100–10102"
-                values = await self.client.read_registers(10100, 3)
-                sampled = dt_util.now()
-                words = dict(enumerate(values, 10100))
-                snapshot = clock_snapshot(words, sampled)
+                info["checks"] = []
+                for attempt in range(2):
+                    if attempt:
+                        await asyncio.sleep(1)
+                    started = time.monotonic()
+                    values = await self.client.read_registers(10100, 3)
+                    sampled = dt_util.now()
+                    words = dict(enumerate(values, 10100))
+                    snapshot = clock_snapshot(words, sampled)
+                    info["checks"].append(dict(at=sampled.isoformat(),
+                        elapsed_s=round(sampled.timestamp() - now.timestamp(), 3),
+                        read_ms=round((time.monotonic() - started) * 1000, 1),
+                        offset_s=snapshot.get("offset") if snapshot else None))
+                    if snapshot and abs(snapshot["offset"]) <= 3:
+                        break
                 if not snapshot:
                     raise HomeAssistantError("Nieprawidłowa data w odczycie kontrolnym")
                 self.rtc_sample = sampled
