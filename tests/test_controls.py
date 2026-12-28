@@ -137,6 +137,8 @@ async def test_clock_confirmed_and_no_automatic_sync(hass, gateway, protocol):
         assert [gateway.words[20000 + i] for i in range(3)] == [0x1A0C, 0x1B13, 0x0C21]
         assert coord.clock["offset"] == 0
         assert len(coord.sync_info["checks"]) == 1
+        assert coord.sync_info["write_ack_ms"] >= 0
+        assert coord.sync_info["checks"][0]["inverter_time"] == "19:12:33"
         assert coord.sync_info["status"] == "OK"
         gateway.reject_writes = True
         with pytest.raises(HomeAssistantError, match="FC16.*exception 2"):
@@ -221,5 +223,24 @@ async def test_read_retry_and_history(hass, gateway):
         assert bus.diagnostics()["quality"] < 100
         bus._trim(bus._minutes[-1][0] + 1440)
         assert bus.diagnostics()["attempts"] == 0
+    finally:
+        await bus.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_history_restart(hass, gateway):
+    coord, bus = await prepared(hass, gateway)
+    try:
+        for i in range(55):
+            coord.observe_mode(257 if i % 2 else 1024)
+        snapshot = coord.history_snapshot()
+        assert len(snapshot["history"]) == 50
+        await coord.history_store.async_save(snapshot)
+        coord.mode_history = []
+        expected = bus.diagnostics()
+        bus.restore([])
+        await coord.restore_history()
+        assert bus.diagnostics() == expected
+        assert coord.mode_history == snapshot["history"]
     finally:
         await bus.disconnect()

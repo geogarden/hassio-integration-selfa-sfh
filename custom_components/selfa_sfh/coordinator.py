@@ -65,6 +65,8 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self.rtc_sample = None
         self.clock = {}
         self.mode_history = []
+        self.history_store = Store(hass, 1, f"{DOMAIN}.communication.{entry.entry_id}")
+        self.history_minute = None
         self.last_mode = None
         self.sync_store = Store(hass, 1, f"{DOMAIN}.clock.{entry.entry_id}")
         self.sync_info = {}
@@ -75,6 +77,14 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self.power_limit = float(options.get("control_power_limit_kw", 0))
         self.service_controls = bool(options.get("service_controls", False))
         self.ems_controls = bool(options.get("ems_controls", False))
+
+    def history_snapshot(self):
+        return {"minutes": self.client.snapshot(), "history": self.mode_history}
+
+    async def restore_history(self):
+        saved = await self.history_store.async_load() or {}
+        self.mode_history = saved.get("history", [])[-50:]
+        self.client.restore(saved.get("minutes", []))
 
     async def _read_group(self, group: list[Register], words: dict[int, int]) -> None:
         first, last = group[0], group[-1]
@@ -193,6 +203,10 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             for key in self.unsupported:
                 result[key] = None
             self.last_success = dt_util.utcnow()
+            minute = int(self.last_success.timestamp() // 60)
+            if minute != self.history_minute:
+                self.history_minute = minute
+                self.history_store.async_delay_save(self.history_snapshot, 5)
             return result
 
     async def async_set_switch(self, key: str, enabled: bool) -> None:
@@ -233,8 +247,9 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
     def observe_mode(self, raw, reason="Odczyt Modbus, przyczyna nieznana"):
         mode = BY_KEY["operating_mode"].decode(raw)
         if mode != self.last_mode and self.last_mode in ("general", "tou") and mode in ("general", "tou"):
-            self.mode_history = [*self.mode_history[-19:], {
+            self.mode_history = [*self.mode_history[-49:], {
                 "at": dt_util.now().isoformat(), "from": self.last_mode, "to": mode, "reason": reason}]
+            self.history_store.async_delay_save(self.history_snapshot, 2)
         self.last_mode = mode
 
     def _store_confirmed(self, address, raw, reason="Sterowanie HA"):
@@ -292,7 +307,10 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
                 if not self.last_update_success or not 2019 <= now.year <= 2099:
                     raise HomeAssistantError("Falownik niedostępny lub rok HA poza zakresem 2019–2099")
                 info["stage"] = "FC16 20000–20002"
+                sent = time.monotonic()
                 await self.client.write_clock(now)
+                info["write_ack_ms"] = round((time.monotonic() - sent) * 1000, 1)
+                info["tolerance_s"] = 3
                 info["stage"] = "FC03 10100–10102"
                 info["checks"] = []
                 for attempt in range(2):
@@ -300,12 +318,15 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
                         await asyncio.sleep(1)
                     started = time.monotonic()
                     values = await self.client.read_registers(10100, 3)
+                    received = time.monotonic()
                     sampled = dt_util.now()
                     words = dict(enumerate(values, 10100))
                     snapshot = clock_snapshot(words, sampled)
                     info["checks"].append(dict(at=sampled.isoformat(),
                         elapsed_s=round(sampled.timestamp() - now.timestamp(), 3),
-                        read_ms=round((time.monotonic() - started) * 1000, 1),
+                        read_ms=round((received - started) * 1000, 1),
+                        since_write_ms=round((received - sent) * 1000, 1),
+                        inverter_time=snapshot.get("time"),
                         offset_s=snapshot.get("offset") if snapshot else None))
                     if snapshot and abs(snapshot["offset"]) <= 3:
                         break

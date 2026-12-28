@@ -43,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     registers = await hass.async_add_executor_job(load_registers)
     coordinator = SelfahybridCoordinator(hass, entry, client, registers)
     try:
+        await coordinator.restore_history()
         await coordinator.async_config_entry_first_refresh()
         coordinator.sync_info = await coordinator.sync_store.async_load() or {}
         entry.runtime_data = coordinator
@@ -69,6 +70,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return False
     entry.runtime_data.active_polling = False
     await entry.runtime_data.client.disconnect()
+    await entry.runtime_data.history_store.async_save(entry.runtime_data.history_snapshot())
+    obs = entry.runtime_data.observation
+    await obs.store.async_save(obs.db)
     return True
 
 

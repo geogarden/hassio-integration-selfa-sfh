@@ -116,9 +116,14 @@ def recommend(now, db, forecasts, soc, reserve=0.20):
         covered = min(sum(loads[9:13]), solar * factor * 0.45)
         out["night"] = goal(sum(loads[6:13]), covered, work(morning))
     remaining = forecasts["remaining"]
-    if remaining is not None and 12 <= now.hour < 15:
-        covered = min(sum(current[15:18]), remaining * factor * 0.4)
-        out["afternoon"] = goal(sum(current[15:22]), covered, work(today))
+    day = tomorrow if now.hour >= 15 else today
+    afternoon_loads = future if day == tomorrow else current
+    available = f if day == tomorrow else remaining
+    out["afternoon_date"] = day.isoformat()
+    out["preliminary"] = not 12 <= now.hour < 15
+    if available is not None:
+        covered = min(sum(afternoon_loads[15:18]), available * factor * 0.4)
+        out["afternoon"] = goal(sum(afternoon_loads[15:22]), covered, work(day))
     midday = 12 <= now.hour < 15
     key = "afternoon" if midday else "night"
     if key not in out:
@@ -130,3 +135,40 @@ def recommend(now, db, forecasts, soc, reserve=0.20):
     else:
         out["reason"] = f"Zalecane doładowanie do {out[key]}%"
     return out
+
+
+def track_night(db, at, data, plan):
+    """Match the evening recommendation to the next morning in local time."""
+    nights = db.setdefault("nights", {})
+    today = at.date()
+    for key in list(nights):
+        if key < (today - 30 * DAY).isoformat():
+            del nights[key]
+    soc = energy(data.get("soc"))
+    if soc is None or soc > 100:
+        return
+    counter = energy(data.get("total_bat_chg"))
+    stamp = at.isoformat(timespec="seconds")
+    tomorrow = (today + DAY).isoformat()
+    if at.hour == 21 and at.minute >= 55 and "night" in plan:
+        nights.setdefault(tomorrow, {}).update(target=plan["night"], planned_at=stamp)
+    if at.hour == 22 and at.minute < 5:
+        row = nights.setdefault(tomorrow, {})
+        if "start" not in row:
+            row.update(start=stamp, start_soc=soc, initial_kwh=counter)
+            if "target" not in row and "night" in plan:
+                row.update(target=plan["night"], planned_at=stamp)
+            if "target" in row:
+                row["planned_gain_pp"] = max(0, round(row["target"] - soc, 2))
+    if at.hour == 6 and at.minute < 5:
+        row = nights.setdefault(today.isoformat(), {})
+        if "end" in row:
+            return
+        row.update(end=stamp, actual=soc)
+        if "target" in row:
+            row["delta_pp"] = round(soc - row["target"], 2)
+        if "start_soc" in row:
+            row["gain_pp"] = round(soc - row["start_soc"], 2)
+        initial = row.get("initial_kwh")
+        if counter is not None and initial is not None and counter >= initial:
+            row["charged_kwh"] = round(counter - initial, 3)

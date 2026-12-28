@@ -759,3 +759,48 @@ jobs:
           fi
           gh release create v2.6.2 Selfa-wykresy.yaml selfa-sfh-2.6.2.zip selfa-sfh-2.6.2.zip.sha256 \
             --target "$SOURCE_SHA" --title "Selfa SFH 2.6.2" --notes-file release-notes.md --latest
+
+  release_2_6_3:
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release 2.6.3: persistent diagnostics and overnight SOC history'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import json; assert json.load(open("custom_components/selfa_sfh/manifest.json"))["version"] == "2.6.3"'
+          git archive --format=zip HEAD custom_components/selfa_sfh Selfa-wykresy.yaml > selfa-sfh-2.6.3.zip
+          unzip -t selfa-sfh-2.6.3.zip
+          sha256sum selfa-sfh-2.6.3.zip > selfa-sfh-2.6.3.zip.sha256
+          cat > release-notes.md <<'NOTES'
+          ## Selfa SFH 2.6.3
+
+          - Statystyki odczytów Modbus z ostatnich 24 godzin i historia 50 zmian General/ToU zachowane po restarcie od tej wersji.
+          - Ręczna synchronizacja RTC podaje czas do potwierdzenia zapisu, czas kontroli i odczytaną godzinę. Tolerancja nadal wynosi 3 s.
+          - Kalibracja PV ma osobny licznik dni. Korekta po trzech parach prognozy i pomiaru z ostatnich 14 dni.
+          - Prognoza popołudniowa wstępna poza godzinami 12–15. Od 15 dotyczy jutra. Atrybuty for_date i preliminary.
+          - Dyness porównuje zalecenie z 21:55–21:59 (awaryjnie przy pomiarze początkowym) z porannym SOC. Pierwsze pomiary w ciągu 5 minut od 22 i 6 czasu polskiego. Dodatnia różnica oznacza SOC powyżej zalecenia. Energia nocna to przyrost licznika ładowania ze wszystkich źródeł.
+          - Pobierz diagnostykę integracji w HA, aby zobaczyć historię nocy (31 dat porannych i rozpoczęta noc) oraz rce_export_hours za bieżący miesiąc. Encje pokazują odpowiednio 7 ostatnich wpisów i 24 ostatnie godziny z eksportem netto.
+          - Bez nowych zapisów do falownika. Zalecenia pogodowe pozostają doradcze.
+          Paczka ZIP zawiera custom_components/selfa_sfh do instalacji ręcznej.
+          NOTES
+      - name: Publish tested release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v2.6.3 >/dev/null 2>&1; then
+            echo 'Release already exists.'
+            exit 0
+          fi
+          gh release create v2.6.3 Selfa-wykresy.yaml selfa-sfh-2.6.3.zip selfa-sfh-2.6.3.zip.sha256 \
+            --target "$SOURCE_SHA" --title "Selfa SFH 2.6.3" --notes-file release-notes.md --latest

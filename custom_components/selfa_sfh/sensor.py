@@ -141,7 +141,17 @@ class PlanSensor(SelfaEntity, SensorEntity):
             if self.metric in ("compare", "history_status"):
                 attrs["aligned_import"] = book.get("aligned", {})
             else:
-                attrs.update(export_hours=book.get("export_hours"), valuation=book.get("valuation", []))
+                attrs.update(export_hours=book.get("export_hours"), valuation=book.get("valuation", [])[:24])
+        if self.metric == "pairs":
+            attrs.update(required_days=3, window_days=14, minimum_forecast_kwh=1)
+        if self.metric == "afternoon":
+            values = self.coordinator.observation.values
+            attrs.update(for_date=values.get("afternoon_date"), preliminary=values.get("preliminary"))
+        if self.metric == "night_status":
+            obs = self.coordinator.observation
+            history = obs.db.get("nights", {})
+            attrs.update(morning=obs.values.get("night_date"),
+                         nights={k: dict(history[k]) for k in sorted(history)[-7:]})
         if self.metric == "estimate":
             coverage = self.coordinator.observation.values.get("coverage")
             attrs.update(coverage_pct=coverage, partial_month=coverage is not None and coverage < 90)

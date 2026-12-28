@@ -49,8 +49,21 @@ class SelfahybridModbusClient:
         while self._minutes and self._minutes[0][0] <= minute - 1440:
             self._totals.subtract(self._minutes.popleft()[1])
 
+    def snapshot(self):
+        self._trim(int(time.time() // 60))
+        return [[minute, dict(bucket)] for minute, bucket in self._minutes]
+
+    def restore(self, rows):
+        now = int(time.time() // 60)
+        self._minutes.clear()
+        self._totals.clear()
+        for minute, bucket in rows:
+            if now - 1440 < minute <= now:
+                self._minutes.append((minute, Counter(bucket)))
+                self._totals.update(bucket)
+
     def _record(self, outcome):
-        minute = int(time.monotonic() // 60)
+        minute = int(time.time() // 60)
         self._trim(minute)
         if not self._minutes or self._minutes[-1][0] != minute:
             self._minutes.append((minute, Counter()))
@@ -63,7 +76,7 @@ class SelfahybridModbusClient:
             self._totals["ms"] += ms
 
     def diagnostics(self):
-        self._trim(int(time.monotonic() // 60))
+        self._trim(int(time.time() // 60))
         counts = self._totals
         ok = counts["ok"]
         errors = counts["transport"] + counts["exception"]

@@ -74,3 +74,12 @@ def test_energa_registry(monkeypatch):
     assert prices == (1.25, .6) and values["operator_in"] == 900
     add("total_plus_live", "900", "b")
     assert market.operator(hass, options)[1]["operator_in"] is None
+
+
+def test_month_diagnostics_not_truncated():
+    now = datetime(2026, 12, 3, tzinfo=ZONE)
+    hours = [int(now.timestamp()) - 3600*i for i in range(1, 49)]
+    book = {"rows": {str(h): [3600, 0, 1, 1, 2, [1, 0, 0, 0], .65] for h in hours}}
+    result = summarize(book, now, {str(h): 500 for h in hours}, {})
+    assert len(book["valuation"]) == 48
+    assert result["credit"] == round(sum(r["credit_pln"] for r in book["valuation"]), 4)

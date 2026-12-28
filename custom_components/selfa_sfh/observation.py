@@ -1,5 +1,5 @@
 """Local observation only. No Modbus commands."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from homeassistant.core import callback
@@ -8,7 +8,7 @@ from homeassistant.helpers.storage import Store
 from .billing import FINANCE
 from .chart_data import house_data, update_cost
 from .market import Market
-from .planner import energy, recommend, record
+from .planner import energy, recommend, record, track_night
 
 ZONE = ZoneInfo("Europe/Warsaw")
 FORECASTS = {"today": "today", "tomorrow": "tomorrow", "remaining": "today_remaining"}
@@ -22,6 +22,12 @@ METRICS = {
     "remaining": ("Prognoza PV pozostała", "kWh"),
     "adjusted": ("Skorygowana prognoza PV jutro", "kWh"),
     "correction": ("Korekta prognozy PV", "%"),
+    "pairs": ("Kalibracja PV – dni z prognozą i pomiarem", "d"),
+    "night_status": ("Dyness – pomiar nocny", None),
+    "morning_soc": ("Dyness – SOC o 06:00", "%"),
+    "night_target": ("Dyness – wieczorne zalecenie na 06:00", "%"),
+    "night_delta": ("Dyness – SOC względem zalecenia", "p.p."),
+    "night_energy": ("Dyness – ładowanie nocne", "kWh"),
     "days": ("Postęp samouczenia", "d"),
     "avg7": ("Średnie zużycie 7 dni", "kWh"),
     "avg14": ("Średnie zużycie 14 dni", "kWh"),
@@ -79,6 +85,22 @@ class Observation:
         self.values = recommend(now, self.db, forecasts, data.get("soc"),
                                 data.get("setting_52503") if data.get("setting_52502") == 1 else None)
 
+        if c.last_success and c.last_update_success:
+            sample = c.last_success.astimezone(ZONE)
+            if int(sample.timestamp() // 60) == minute:
+                track_night(self.db, sample, data, self.values)
+        day = now.date()
+        if now.hour < 6:
+            day -= timedelta(days=1)
+        row = self.db.get("nights", {}).get(day.isoformat(), {})
+        status = "Brak pomiaru o 06:00"
+        if "actual" in row:
+            status = "Brak zalecenia" if "target" not in row else "Porównano SOC"
+            if "charged_kwh" not in row:
+                status += " • brak przyrostu licznika do porównania"
+        self.values.update(night_status=status, morning_soc=row.get("actual"),
+                           night_target=row.get("target"), night_delta=row.get("delta_pp"),
+                           night_energy=row.get("charged_kwh"), night_date=day.isoformat())
         prices, extra = self.market.refresh(now, data, self.values)
         self.values.update(extra)
         update_cost(self.db, now, data, prices)

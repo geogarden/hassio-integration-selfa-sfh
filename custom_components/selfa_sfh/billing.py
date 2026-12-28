@@ -135,7 +135,7 @@ def summarize(book, now, rates, options):
                 estimated_split=key in book.get("from_ha", {}),
                 effective_pln_mwh=None if missing else round(value / sent / .00123, 3),
                 missing_kwh=round(missing, 6), credit_pln=None if missing else round(value, 6))))
-    book["valuation"] = [row for _, row in sorted(details, reverse=True)[:24]]
+    book["valuation"] = [row for _, row in sorted(details, reverse=True)]
     book["export_hours"] = len(details)
     out.update(hours=count, missing=max(0, elapsed - count))
     if not count:

@@ -1,7 +1,7 @@
 {
   "domain": "selfa_sfh",
   "name": "Selfa SFH",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "after_dependencies": [
     "frontend",
     "recorder",
