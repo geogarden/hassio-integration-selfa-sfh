@@ -153,6 +153,8 @@ class PlanSensor(SelfaEntity, SensorEntity):
             obs = self.coordinator.observation
             history = obs.db.get("nights", {})
             attrs.update(morning=obs.values.get("night_date"),
+                         cost_reason=obs.values.get("night_cost_reason"),
+                         audit_capacity_kwh=obs.coordinator.entry.options.get("audit_capacity", 10.65),
                          nights={k: dict(history[k]) for k in sorted(history)[-14:]})
         if self.metric == "estimate":
             coverage = self.coordinator.observation.values.get("coverage")
@@ -277,6 +279,10 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
             attrs.update(c.sync_info)
         if self.item == "modes":
             attrs["history"] = c.mode_history
+            stats = c.client.diagnostics()
+            attrs.update(last_50000=stats["last_50000"], mode_24h=stats["mode_50000"],
+                         mode_since_start=stats["since_start"]["mode_50000"],
+                         skipped_fresh=stats["skipped_fresh"])
         if self.item == "battery_check":
             attrs.update(battery_check(c.data or {}), raw_registers=c.battery_raw)
         if self.item == "failures":

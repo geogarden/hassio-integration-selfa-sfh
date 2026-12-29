@@ -259,3 +259,46 @@ async def test_history_restart(hass, gateway):
         assert coord.mode_history == snapshot["history"]
     finally:
         await bus.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_mode_sources_and_restart(hass, gateway):
+    from custom_components.selfa_sfh.modbus_client import SelfaConnectionError
+
+    coord, bus = await prepared(hass, gateway)
+    try:
+        gateway.words[50000] = 257
+        original = bus._exchange
+
+        async def intermittent(method, **kwargs):
+            if mock.await_count == 1:
+                raise SelfaConnectionError("timeout")
+            return await original(method, **kwargs)
+
+        bus.last_mode_success = None
+        with patch.object(bus, "_exchange", side_effect=intermittent) as mock:
+            await coord.async_poll_mode(None)
+        await bus.read_registers(50000, 1)
+        stats = bus.diagnostics()
+        assert stats["mode_50000"]["control"]["ok"] == 1
+        extra = stats["mode_50000"]["extra"]
+        assert extra["transport"] == extra["retry"] == extra["recovered"] == extra["ok"] == 1
+        assert extra["failed_read"] == 0
+        assert stats["last_50000"]["error_source"] == "extra"
+        assert stats["last_50000"]["response_ms"] >= 0
+        assert bus.skip_recent_mode(25)
+        other = client(gateway)
+        other.restore(bus.snapshot())
+        assert other.diagnostics()["since_start"]["attempts"] == 0
+        assert other.diagnostics()["mode_50000"] == stats["mode_50000"]
+        assert not other.skip_recent_mode(25)
+    finally:
+        await bus.disconnect()
+
+
+def test_overnight_cost_reason():
+    from custom_components.selfa_sfh.observation import cost_reason
+
+    assert "porannego" in cost_reason({})
+    assert "ceny" in cost_reason({"start_soc": 30, "actual": 91, "target": 76})
+    assert cost_reason({"excess_pln": 0}) == "Obliczono"

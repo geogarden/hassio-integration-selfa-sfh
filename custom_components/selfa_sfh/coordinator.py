@@ -80,18 +80,20 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self.ems_controls = bool(options.get("ems_controls", False))
 
     def history_snapshot(self):
-        return {"minutes": self.client.snapshot(), "history": self.mode_history}
+        return {"minutes": self.client.snapshot(), "history": self.mode_history,
+                "mode_events": dict(self.client.mode_events)}
 
     async def restore_history(self):
         saved = await self.history_store.async_load() or {}
         self.mode_history = saved.get("history", [])[-50:]
         self.client.restore(saved.get("minutes", []))
+        self.client.mode_events = dict(saved.get("mode_events", {}))
 
     async def _read_group(self, group: list[Register], words: dict[int, int]) -> None:
         first, last = group[0], group[-1]
         try:
             values = await self.client.read_registers(
-                first.address, last.address + last.count - first.address
+                first.address, last.address + last.count - first.address, source="regular"
             )
         except SelfaRegisterError as err:
             if err.code not in (2, 3):
@@ -116,7 +118,9 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             return
         async with self._bus:
             try:
-                raw = (await self.client.read_registers(50000, 1))[0]
+                if self.client.skip_recent_mode(25):
+                    return
+                raw = (await self.client.read_registers(50000, 1, source="extra"))[0]
             except (SelfaConnectionError, SelfaRegisterError, OSError) as exc:
                 self.read_errors["50000"] = getattr(exc, "code", "transport")
                 self.async_update_listeners()

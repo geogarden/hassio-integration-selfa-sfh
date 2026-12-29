@@ -246,3 +246,11 @@ Po aktualizacji uruchom ponownie HA. Tylko jeśli cały dom korzysta z wyjścia 
 - Każde źródło ma osobną historię modelu, przełączniki planera i liczniki finansowe. Po pierwszym włączeniu BACKUP sprawdź przełączniki. Liczniki startują od zera, wcześniejsze punkty HA pozostają na wykresie. Pomiń dzień zmiany przy porównaniach. Automatyka G12w jest niezależna.
 - Wykres baterii pokazuje rozładowanie jako moc ujemną dla kodu 0, ładowanie jako dodatnią dla kodu 1. Planer wymaga aktywnej ochrony SOC on-grid i używa progu 52503.
 - Limity okresów poza zakresem 0–100% są niedostępne w encjach sterujących. Sensory rejestrów pozostają dostępne do diagnostyki. Mapowanie parametrów harmonogramu nadal wymaga potwierdzenia. Przy rozbieżnościach edytuj okresy w aplikacji SELFA.
+
+## 2.6.5 – diagnostyka trybu pracy
+
+Dodatkowe sprawdzanie rejestru 50000 odbywa się co 30 s. Integracja pomija je przy zajętej magistrali, po nieudanym cyklu lub gdy od ostatniego poprawnego odczytu trybu upłynęło mniej niż 25 s. Zmiana z panelu może być widoczna z opóźnieniem. Kontrola G12w i potwierdzanie zapisów nadal wymagają odczytu z urządzenia.
+
+Na encji błędów odczytu Modbus znajdziesz liczniki z 24 godzin i osobną sekcję since_start od załadowania integracji. mode_50000 rozróżnia regular (cykl podstawowy), extra (dodatkowy odczyt) i control (sterowanie, w tym G12w i potwierdzenia). Liczniki źródeł zaczynają się po aktualizacji. skipped_fresh zlicza pominięcia ze względu na świeży odczyt. last_50000 pokazuje ostatni błąd oraz czas odpowiedzi udanej próby w ms, bez oczekiwania na dostęp do magistrali. Czas dotyczy całego zapytania obejmującego ten rejestr.
+
+Na encji pomiaru nocnego atrybut audit_capacity_kwh pokazuje pojemność ustawioną do wyceny, cost_reason wyjaśnia dostępność szacunku. Zmiana pojemności nie przelicza historii.

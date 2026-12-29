@@ -55,7 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await client.disconnect()
         raise
     entry.async_on_unload(async_track_time_interval(
-        hass, coordinator.async_poll_mode, timedelta(seconds=10)
+        hass, coordinator.async_poll_mode, timedelta(seconds=30)
     ))
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True

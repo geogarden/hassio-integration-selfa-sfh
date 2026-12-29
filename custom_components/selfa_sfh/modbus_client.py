@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import Counter, deque
+from datetime import UTC, datetime
 
 from pymodbus.client import AsyncModbusTcpClient, AsyncModbusUdpClient
 from pymodbus.exceptions import ModbusException
@@ -45,6 +46,10 @@ class SelfahybridModbusClient:
         self._minutes = deque()
         self._totals = Counter()
         self._cooldown = 0
+        self._session = Counter()
+        self._started = datetime.now(UTC).isoformat()
+        self.last_mode_success = None
+        self.mode_events = {}
 
     def _trim(self, minute):
         while self._minutes and self._minutes[0][0] <= minute - 1440:
@@ -73,16 +78,22 @@ class SelfahybridModbusClient:
         if not self._minutes or self._minutes[-1][0] != minute:
             self._minutes.append((minute, Counter()))
         bucket = self._minutes[-1][1]
+        self._session[outcome] += 1
         bucket[outcome] += 1
         self._totals[outcome] += 1
         if outcome == "ok":
             ms = (time.monotonic() - self._sent_at) * 1000
+            self._session["ms"] += ms
             bucket["ms"] += ms
             self._totals["ms"] += ms
 
     def diagnostics(self):
         self._trim(int(time.time() // 60))
-        counts = self._totals
+        return {**self._summary(self._totals),
+                "since_start": {"started_at": self._started, **self._summary(self._session)},
+                "last_50000": dict(self.mode_events)}
+
+    def _summary(self, counts):
         ok = counts["ok"]
         errors = counts["transport"] + counts["exception"]
         attempts = ok + errors
@@ -91,7 +102,10 @@ class SelfahybridModbusClient:
             if key.startswith("block/") and n:
                 _, span, kind = key.split("/")
                 blocks.setdefault(span, {})[kind] = n
-        return dict(retries=counts["retry"], failed_reads=counts["failed_read"],
+        mode = {source: {event: counts[f"mode/{source}/{event}"]
+                         for event in ("ok", "transport", "exception", "retry", "recovered", "failed_read")}
+                for source in ("regular", "extra", "control")}
+        return dict(mode_50000=mode, skipped_fresh=counts["skip_fresh"], retries=counts["retry"], failed_reads=counts["failed_read"],
                     block_errors=blocks, delay_ms=round(self.request_delay * 1000),
                     quality=round(100 * ok / attempts, 3) if attempts else None,
                     latency=round(counts["ms"] / ok, 2) if ok else None,
@@ -168,43 +182,63 @@ class SelfahybridModbusClient:
             raise SelfaRegisterError(kwargs["address"], code)
         return response
 
-    async def _read(self, address, count):
+    def skip_recent_mode(self, seconds):
+        if self.last_mode_success is None or time.monotonic() - self.last_mode_success >= seconds:
+            return False
+        self._record("skip_fresh")
+        return True
+
+    async def _read(self, address, count, source="control"):
+        mode = address <= 50000 < address + count
+
+        def record(event):
+            self._record(event)
+            if mode:
+                self._record(f"mode/{source}/{event}")
+                if event == "ok":
+                    self.last_mode_success = time.monotonic()
+                    self.mode_events.update(success_at=datetime.now(UTC).isoformat(), success_source=source,
+                                            response_ms=round((self.last_mode_success - self._sent_at) * 1000, 2))
+                elif event in ("transport", "exception"):
+                    self.mode_events.update(error_at=datetime.now(UTC).isoformat(), error_source=source,
+                                            error_type=event)
+
         span = str(address) if count == 1 else f"{address}-{address + count - 1}"
         for attempt in range(2):
             if attempt:
-                self._record("retry")
+                record("retry")
                 self._record(f"block/{span}/retry")
             try:
                 response = await self._exchange("read_holding_registers", address=address, count=count)
                 if len(response.registers) != count:
                     raise SelfaConnectionError(f"Short response at {address}")
             except SelfaRegisterError as err:
-                self._record("exception")
+                record("exception")
                 self._record(f"block/{span}/exception_{err.code}")
-                self._record("failed_read")
+                record("failed_read")
                 raise
             except SelfaConnectionError as err:
-                self._record("transport")
+                record("transport")
                 cause = type(err.__cause__).__name__ if err.__cause__ else "transport"
                 self._record(f"block/{span}/{cause}")
                 self._cooldown = 3
                 self._close()
                 if attempt:
-                    self._record("failed_read")
+                    record("failed_read")
                     self._record(f"block/{span}/exhausted")
                     raise
                 await asyncio.sleep(0.25)
             else:
-                self._record("ok")
+                record("ok")
                 if attempt:
-                    self._record("recovered")
+                    record("recovered")
                     self._record(f"block/{span}/recovered")
                 return list(response.registers)
 
-    async def read_registers(self, address: int, count: int) -> list[int]:
+    async def read_registers(self, address: int, count: int, *, source="control") -> list[int]:
         """One retry only for FC03 transport failures."""
         async with self._lock:
-            return await self._read(address, count)
+            return await self._read(address, count, source)
 
     async def write_and_confirm(self, address: int, value: int) -> int:
         """Write and confirm under one lock; caller enforces the allowlist."""

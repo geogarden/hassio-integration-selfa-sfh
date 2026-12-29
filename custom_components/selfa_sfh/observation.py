@@ -53,6 +53,20 @@ def forecast(hass, suffix, now):
     return round(total, 3)
 
 
+def cost_reason(row):
+    if row.get("excess_pln") is not None:
+        return "Obliczono"
+    if "actual" not in row:
+        return "Brak porannego pomiaru SOC"
+    if "target" not in row:
+        return "Brak wieczornego zalecenia"
+    if "start_soc" not in row:
+        return "Brak pomiaru początkowego SOC"
+    if "low_pln_kwh" not in row:
+        return "Brak zapisanej ceny nocnej"
+    return "Brak wyceny w rekordzie nocnym"
+
+
 class Observation:
     def __init__(self, hass, coordinator):
         self.hass = hass
@@ -109,6 +123,7 @@ class Observation:
                            night_target=row.get("target"), night_delta=row.get("delta_pp"),
                            night_energy=row.get("charged_kwh"), night_date=day.isoformat())
         self.values["night_cost"] = row.get("excess_pln")
+        self.values["night_cost_reason"] = cost_reason(row)
         self.values.update(extra)
         update_cost(self.db, now, data, prices)
         self.store.async_delay_save(lambda: self.db, 5)

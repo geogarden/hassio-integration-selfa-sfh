@@ -12,6 +12,8 @@ async def async_get_config_entry_diagnostics(hass, entry):
         "rce_export_hours": book.get("valuation", []),
         "forecast_history": coordinator.observation.archive,
         "battery_raw": coordinator.battery_raw,
+        "audit_capacity_kwh": entry.options.get("audit_capacity", 10.65),
+        "night_cost_reason": coordinator.observation.values.get("night_cost_reason"),
         "charging_history": db.get("nights", {}),
         "mode_history": coordinator.mode_history,
         "modbus": coordinator.client.diagnostics(),

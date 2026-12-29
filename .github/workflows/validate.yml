@@ -849,3 +849,45 @@ jobs:
           fi
           gh release create v2.6.4 Selfa-wykresy.yaml selfa-sfh-2.6.4.zip selfa-sfh-2.6.4.zip.sha256 \
             --target "$SOURCE_SHA" --title "Selfa SFH 2.6.4" --notes-file release-notes.md --latest
+
+  release_2_6_5:
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release 2.6.5: pace mode polling and distinguish Modbus read sources'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import json; assert json.load(open("custom_components/selfa_sfh/manifest.json"))["version"] == "2.6.5"'
+          git archive --format=zip HEAD custom_components/selfa_sfh Selfa-wykresy.yaml > selfa-sfh-2.6.5.zip
+          unzip -t selfa-sfh-2.6.5.zip
+          sha256sum selfa-sfh-2.6.5.zip > selfa-sfh-2.6.5.zip.sha256
+          cat > release-notes.md <<'NOTES'
+          ## Selfa SFH 2.6.5
+
+          - Rejestr 50000 sprawdzany dodatkowo co 30 s, z pominięciem świeżych odczytów poniżej 25 s.
+          - Statystyki od startu i z 24 h dla odczytów regularnych, dodatkowych i sterujących. Czas odpowiedzi i ostatni błąd rejestru 50000.
+          - Pojemność do wyceny i przyczyna braku szacunku kosztu nocnego w atrybutach pomiaru nocnego.
+          - Bez zmian harmonogramu, sterowania G12w i limitów mocy. Po aktualizacji uruchom ponownie Home Assistant.
+          Paczka ZIP zawiera custom_components/selfa_sfh do instalacji ręcznej.
+          NOTES
+      - name: Publish tested release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v2.6.5 >/dev/null 2>&1; then
+            echo 'Release already exists.'
+            exit 0
+          fi
+          gh release create v2.6.5 Selfa-wykresy.yaml selfa-sfh-2.6.5.zip selfa-sfh-2.6.5.zip.sha256 \
+            --target "$SOURCE_SHA" --title "Selfa SFH 2.6.5" --notes-file release-notes.md --latest

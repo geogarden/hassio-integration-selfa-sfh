@@ -348,6 +348,12 @@ async def test_read_only_periods_and_fast_poll(hass, gateway):
         gateway.words[50000] = 1024
         n = len(gateway.requests)
         await coord.async_poll_mode(None)
+        assert gateway.requests[n:] == []
+        assert bus.diagnostics()["skipped_fresh"] == 1
+        assert bus.diagnostics()["mode_50000"]["regular"]["ok"] >= 1
+        bus.last_mode_success -= 26
+        await coord.async_poll_mode(None)
+        assert bus.diagnostics()["mode_50000"]["extra"]["ok"] == 1
         assert gateway.requests[n:] == [(3, 50000, 1, 247)]
         assert coord.control_raw(50000) == 1024
         assert (await coord._async_update_data())["setting_50000"] == 1024
