@@ -200,6 +200,7 @@ async def test_read_retry_and_history(hass, gateway):
     coord, bus = await prepared(hass, gateway)
     try:
         exchange = bus._exchange
+        initial_failed = bus.diagnostics()["failed_reads"]
 
         async def flaky(method, **kwargs):
             if mock.await_count == 1:
@@ -216,7 +217,7 @@ async def test_read_retry_and_history(hass, gateway):
             with pytest.raises(SelfaConnectionError):
                 await bus.read_registers(30254, 6)
             assert mock.await_count == 2
-        assert bus.diagnostics()["failed_reads"] == 1
+        assert bus.diagnostics()["failed_reads"] == initial_failed + 1
         assert bus.diagnostics()["block_errors"]["30254-30259"]["exhausted"] == 1
         saved = bus.snapshot()
         before = bus.diagnostics()
