@@ -140,6 +140,8 @@ async def test_clock_confirmed_and_no_automatic_sync(hass, gateway, protocol):
         assert coord.sync_info["write_ack_ms"] >= 0
         assert coord.sync_info["checks"][0]["inverter_time"] == "19:12:33"
         assert coord.sync_info["status"] == "OK"
+        assert coord.sync_info["verification"] == "confirmed"
+        assert "before" in coord.sync_info
         gateway.reject_writes = True
         with pytest.raises(HomeAssistantError, match="FC16.*exception 2"):
             await coord.async_sync_clock()
@@ -208,6 +210,18 @@ async def test_read_retry_and_history(hass, gateway):
             assert await bus.read_registers(10105, 1) == [2]
             assert mock.await_count == 2
         assert bus.diagnostics()["recovered"] == 1
+        assert bus.diagnostics()["retries"] == 1
+        assert bus.diagnostics()["block_errors"]["10105"]["recovered"] == 1
+        with patch.object(bus, "_exchange", side_effect=SelfaConnectionError("timeout")) as mock:
+            with pytest.raises(SelfaConnectionError):
+                await bus.read_registers(30254, 6)
+            assert mock.await_count == 2
+        assert bus.diagnostics()["failed_reads"] == 1
+        assert bus.diagnostics()["block_errors"]["30254-30259"]["exhausted"] == 1
+        saved = bus.snapshot()
+        before = bus.diagnostics()
+        bus.restore(saved)
+        assert before == bus.diagnostics()
         with patch.object(bus, "_exchange", side_effect=SelfaRegisterError(50000, 2)) as mock:
             with pytest.raises(SelfaRegisterError):
                 await bus.read_registers(50000, 1)

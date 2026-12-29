@@ -67,3 +67,48 @@ def test_afternoon_preview_date():
         result = recommend(at, {"weather": True}, PV, 30)
         assert result["preliminary"] is preview and "afternoon" in result
         assert result["afternoon_date"] == f"2026-12-{day}"
+
+
+def test_forecast_archive_and_zero():
+    from custom_components.selfa_sfh.planner import pv_archive
+
+    db = {}
+    record(db, NOW, 20, 10, 1.847)
+    key = "2026-12-28"
+    db["recorder_load"] = {key: [[1] * 24, [1.4] + [0] * 23]}
+    archive = pv_archive(json.loads(json.dumps(db)), NOW.date() + timedelta(days=2))
+    assert archive[key]["error_pct"] == -24.2
+    assert archive[key]["saved_at"] == NOW.isoformat()
+    db["days"][key]["forecast"] = 0
+    assert pv_archive(db, NOW.date() + timedelta(days=2))[key]["error_pct"] is None
+
+
+def test_audit_windows():
+    from custom_components.selfa_sfh.planner import audit_night, track_night
+
+    db = {}
+    for hour, soc, power in [(21, 34, 0), (22, 34, -1), (0, 51, -2), (6, 91, 0)]:
+        at = NOW.replace(hour=hour, minute=59 if hour == 21 else 0) + timedelta(days=int(hour < 12))
+        data = {"soc": soc, "battery_p": power}
+        track_night(db, at, data, {"night": 76})
+        periods = {53007: ("", dict(enabled=True, start="00:00", end="06:00", limit_percent=10))}
+        audit_night(db, at, data, periods, 10.65, .649)
+        db = json.loads(json.dumps(db))
+    row = db["nights"]["2026-12-28"]
+    assert row["excess_kwh"] == 1.5975
+    assert row["excess_pln"] == 1.0368
+    assert row["22-24"]["mean_kw"] == 1
+    assert row["00-06"]["mean_kw"] == 2
+    assert row["00-06"]["last_limit_pct"] == 10
+    assert row["22-24"]["last_limit_pct"] is None
+
+
+def test_bms_samples():
+    from custom_components.selfa_sfh.sfh_diag import battery_check
+
+    values = battery_check(dict(battery_v=296.7, battery_i=1.1, battery_p=.207,
+                                bms_charge_imax=0, bms_discharge_imax=0))
+    assert values["zero_limits"] is True
+    assert values["delta_w"] == -119.37
+    assert battery_check({})["zero_limits"] is None
+    assert battery_check({})["delta_w"] is None

@@ -13,7 +13,7 @@ from .controls import CONTROLS
 from .entity import SelfaEntity
 from .faults import fault_attributes
 from .observation import METRICS
-from .sfh_diag import PERIOD_BASES, hhmm, source_na
+from .sfh_diag import PERIOD_BASES, battery_check, hhmm, source_na
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -142,16 +142,18 @@ class PlanSensor(SelfaEntity, SensorEntity):
                 attrs["aligned_import"] = book.get("aligned", {})
             else:
                 attrs.update(export_hours=book.get("export_hours"), valuation=book.get("valuation", [])[:24])
+        if self.metric in ("pairs", "pv_error"):
+            attrs["forecast_history"] = self.coordinator.observation.archive
         if self.metric == "pairs":
             attrs.update(required_days=3, window_days=14, minimum_forecast_kwh=1)
         if self.metric == "afternoon":
             values = self.coordinator.observation.values
             attrs.update(for_date=values.get("afternoon_date"), preliminary=values.get("preliminary"))
-        if self.metric == "night_status":
+        if self.metric in ("night_status", "night_cost"):
             obs = self.coordinator.observation
             history = obs.db.get("nights", {})
             attrs.update(morning=obs.values.get("night_date"),
-                         nights={k: dict(history[k]) for k in sorted(history)[-7:]})
+                         nights={k: dict(history[k]) for k in sorted(history)[-14:]})
         if self.metric == "estimate":
             coverage = self.coordinator.observation.values.get("coverage")
             attrs.update(coverage_pct=coverage, partial_month=coverage is not None and coverage < 90)
@@ -205,8 +207,11 @@ class ChartSensor(SelfaEntity, SensorEntity):
         return attrs
 
 
-BUS_UNITS = {"quality": "%", "latency": "ms", "failures": None}
+BUS_UNITS = {"quality": "%", "latency": "ms", "failures": None, "retries": None, "failed_reads": None}
 DIAGNOSTICS = {
+    "retries": "Modbus – ponowienia odczytu 24 h",
+    "failed_reads": "Modbus – odczyty zakończone błędem 24 h",
+    "battery_check": "Dyness – moc raportowana minus U × I",
     "quality": "Modbus – skuteczność odczytów 24 h",
     "latency": "Modbus – średni czas odpowiedzi 24 h",
     "failures": "Modbus – błędy odczytu 24 h",
@@ -233,6 +238,8 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
             self._attr_native_unit_of_measurement = BUS_UNITS[item]
         if item == "sync_last":
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        if item == "battery_check":
+            self._attr_native_unit_of_measurement = "W"
         if item == "offset":
             self._attr_native_unit_of_measurement = "s"
 
@@ -241,6 +248,8 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
         c = self.coordinator
         if self.item in BUS_UNITS:
             return c.client.diagnostics()[self.item]
+        if self.item == "battery_check":
+            return battery_check(c.data or {})["delta_w"]
         if self.item == "modes":
             return c.last_mode or "Brak danych"
         if self.item == "sync_status":
@@ -268,6 +277,8 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
             attrs.update(c.sync_info)
         if self.item == "modes":
             attrs["history"] = c.mode_history
+        if self.item == "battery_check":
+            attrs.update(battery_check(c.data or {}), raw_registers=c.battery_raw)
         if self.item == "failures":
             attrs.update(c.client.diagnostics())
         if self.item.isdigit():

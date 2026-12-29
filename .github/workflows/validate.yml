@@ -804,3 +804,48 @@ jobs:
           fi
           gh release create v2.6.3 Selfa-wykresy.yaml selfa-sfh-2.6.3.zip selfa-sfh-2.6.3.zip.sha256 \
             --target "$SOURCE_SHA" --title "Selfa SFH 2.6.3" --notes-file release-notes.md --latest
+
+  release_2_6_4:
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release 2.6.4: Modbus recovery, clock checks and PV and Dyness diagnostics'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import json; assert json.load(open("custom_components/selfa_sfh/manifest.json"))["version"] == "2.6.4"'
+          git archive --format=zip HEAD custom_components/selfa_sfh Selfa-wykresy.yaml > selfa-sfh-2.6.4.zip
+          unzip -t selfa-sfh-2.6.4.zip
+          sha256sum selfa-sfh-2.6.4.zip > selfa-sfh-2.6.4.zip.sha256
+          cat > release-notes.md <<'NOTES'
+          ## Selfa SFH 2.6.4
+
+          - Modbus 24 h. Osobne liczniki ponowień FC03 i zakończonych niepowodzeniem odczytów. W atrybucie block_errors zestawienie według adresów lub zakresów. Nowe liczniki zbierają dane od aktualizacji.
+          - Po błędzie transportowym trzy kolejne próby odczytu zachowują odstęp co najmniej 350 ms. Maksymalnie jedno ponowienie odczytu. Bez ponawiania zapisu.
+          - Ręczna synchronizacja RTC pokazuje poprzednią próbkę z czasem pomiaru, słowa kontrolne i zmianę odchylenia. Bez automatycznej korekty zegara.
+          - Kalibracja PV ma atrybut forecast_history. Odchylenie w procentach to (produkcja − prognoza) / prognoza × 100. Brak wyniku przy niepełnych danych lub zerowej prognozie.
+          - Pomiar nocny Dyness przechowuje 14 ostatnich wpisów na encji, próbki ładowania z okien 22–24 i 00–06 (średnia, maksimum, liczba próbek, limity) oraz orientacyjny koszt przyrostu SOC ponad zalecenie. Bez strat, według ceny pozaszczytowej z początku nocy. Pojemność do wyceny ustaw w opcjach (domyślnie 10,65 kWh). Dane zbierane od kolejnej nocy.
+          - Diagnostyka baterii porównuje moc raportowaną z U × I i ujawnia surowe odczyty oraz zerowe limity BMS. Pomiary w obrębie cyklu mogą pochodzić z różnych chwil.
+          - Bez zmian harmonogramu, sterowania ładowaniem i progów SOC. Po aktualizacji uruchom ponownie Home Assistant.
+          Paczka ZIP zawiera custom_components/selfa_sfh do instalacji ręcznej.
+          NOTES
+      - name: Publish tested release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v2.6.4 >/dev/null 2>&1; then
+            echo 'Release already exists.'
+            exit 0
+          fi
+          gh release create v2.6.4 Selfa-wykresy.yaml selfa-sfh-2.6.4.zip selfa-sfh-2.6.4.zip.sha256 \
+            --target "$SOURCE_SHA" --title "Selfa SFH 2.6.4" --notes-file release-notes.md --latest

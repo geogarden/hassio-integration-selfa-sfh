@@ -155,6 +155,8 @@ class SelfaOptionsFlow(config_entries.OptionsFlow):
             vol.Optional("pse_enabled", default=data.get("pse_enabled", False)): bool,
             vol.Optional("energa_prices", default=data.get("energa_prices", False)): bool,
             vol.Optional("gross_high", default=data.get("gross_high", 1.299)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
+            vol.Optional("audit_capacity", default=data.get("audit_capacity", 10.65)):
+                vol.All(vol.Coerce(float), vol.Range(min=0.1, max=1000)),
             vol.Optional("gross_low", default=data.get("gross_low", 0.649)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
             vol.Optional("active_high", default=data.get("active_high", 0.751161)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),
             vol.Optional("active_low", default=data.get("active_low", 0.49077)): vol.All(vol.Coerce(float), vol.Range(min=0, max=100000)),

@@ -46,6 +46,7 @@
           "pse_enabled": "Download PSE RCE prices (internet, advisory only)",
           "energa_prices": "Use Energa My Meter import prices",
           "gross_high": "Peak variable gross PLN/kWh",
+          "audit_capacity": "Battery capacity for overnight cost analysis (kWh)",
           "gross_low": "Off-peak variable gross PLN/kWh",
           "active_high": "Peak commodity gross PLN/kWh",
           "active_low": "Off-peak commodity gross PLN/kWh",

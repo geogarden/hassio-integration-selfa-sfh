@@ -55,3 +55,14 @@ def period_snapshot(base, words, error=None):
         "source_not_applicable": source_na(raw[0], raw[1]),
         "action_code": raw[0], "source_code": raw[1],
     }
+
+
+def battery_check(data):
+    """Compare values from a single poll, without assuming simultaneous sampling."""
+    voltage, current, power = (data.get(k) for k in ("battery_v", "battery_i", "battery_p"))
+    ui = round(voltage * current, 2) if voltage is not None and current is not None else None
+    watts = round(power * 1000, 2) if power is not None else None
+    limits = [data.get(k) for k in ("bms_charge_imax", "bms_discharge_imax")]
+    return dict(ui_w=ui, reported_w=watts, charge_limit_a=limits[0], discharge_limit_a=limits[1],
+                zero_limits=None if None in limits else limits == [0, 0],
+                delta_w=round(watts - ui, 2) if ui is not None and watts is not None else None)

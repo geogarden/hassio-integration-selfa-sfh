@@ -8,7 +8,7 @@ from homeassistant.helpers.storage import Store
 from .billing import FINANCE
 from .chart_data import house_data, update_cost
 from .market import Market
-from .planner import energy, recommend, record, track_night
+from .planner import audit_night, energy, pv_archive, recommend, record, track_night
 
 ZONE = ZoneInfo("Europe/Warsaw")
 FORECASTS = {"today": "today", "tomorrow": "tomorrow", "remaining": "today_remaining"}
@@ -23,6 +23,8 @@ METRICS = {
     "adjusted": ("Skorygowana prognoza PV jutro", "kWh"),
     "correction": ("Korekta prognozy PV", "%"),
     "pairs": ("Kalibracja PV – dni z prognozą i pomiarem", "d"),
+    "pv_error": ("PV – odchylenie wczoraj od prognozy", "%"),
+    "night_cost": ("Dyness – szacowany koszt ponad zalecenie", "PLN"),
     "night_status": ("Dyness – pomiar nocny", None),
     "morning_soc": ("Dyness – SOC o 06:00", "%"),
     "night_target": ("Dyness – wieczorne zalecenie na 06:00", "%"),
@@ -85,10 +87,15 @@ class Observation:
         self.values = recommend(now, self.db, forecasts, data.get("soc"),
                                 data.get("setting_52503") if data.get("setting_52502") == 1 else None)
 
+        self.archive = pv_archive(self.db, now.date())
+        yesterday = (now.date() - timedelta(days=1)).isoformat()
+        self.values["pv_error"] = self.archive.get(yesterday, {}).get("error_pct")
+        prices, extra = self.market.refresh(now, data, self.values)
         if c.last_success and c.last_update_success:
             sample = c.last_success.astimezone(ZONE)
             if int(sample.timestamp() // 60) == minute:
                 track_night(self.db, sample, data, self.values)
+                audit_night(self.db, sample, data, c.periods, c.entry.options.get("audit_capacity", 10.65), prices[1])
         day = now.date()
         if now.hour < 6:
             day -= timedelta(days=1)
@@ -101,7 +108,7 @@ class Observation:
         self.values.update(night_status=status, morning_soc=row.get("actual"),
                            night_target=row.get("target"), night_delta=row.get("delta_pp"),
                            night_energy=row.get("charged_kwh"), night_date=day.isoformat())
-        prices, extra = self.market.refresh(now, data, self.values)
+        self.values["night_cost"] = row.get("excess_pln")
         self.values.update(extra)
         update_cost(self.db, now, data, prices)
         self.store.async_delay_save(lambda: self.db, 5)

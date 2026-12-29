@@ -30,7 +30,7 @@ def record(db, now, load, pv, tomorrow):
     if not db.get("learning", True):
         return
     if now.hour == 21 and now.minute >= 55 and tomorrow is not None:
-        days.setdefault((today + DAY).isoformat(), {})["forecast"] = tomorrow
+        days.setdefault((today + DAY).isoformat(), {}).update(forecast=tomorrow, forecast_at=now.isoformat())
     if now.minute >= 5 or energy(load) is None:
         return
     point = [energy(load), energy(pv)]
@@ -172,3 +172,58 @@ def track_night(db, at, data, plan):
         initial = row.get("initial_kwh")
         if counter is not None and initial is not None and counter >= initial:
             row["charged_kwh"] = round(counter - initial, 3)
+
+
+def pv_archive(db, today):
+    """Forecast captured the preceding evening vs complete daily PV."""
+    actual = {(today - age * DAY).isoformat(): round(sum(pv), 4)
+              for age, _, _, pv, _ in history(db, today) if pv is not None and len(pv) == 24}
+    archive = {}
+    for age in range(14, -2, -1):
+        key = (today - age * DAY).isoformat()
+        source = db.get("days", {}).get(key, {})
+        forecast = energy(source.get("forecast"))
+        if forecast is None:
+            continue
+        measured = actual.get(key)
+        archive[key] = dict(forecast_kwh=forecast, saved_at=source.get("forecast_at"),
+                            actual_kwh=measured, error_pct=round(100 * (measured - forecast) / forecast, 2)
+                            if forecast and measured is not None else None)
+    return archive
+
+
+def audit_night(db, at, data, periods, capacity, price):
+    """One sample per minute. Compare local windows, never assume a power base."""
+    key = (at.date() + (DAY if at.hour >= 22 else 0 * DAY)).isoformat()
+    row = db.get("nights", {}).get(key)
+    if not row:
+        return
+    if at.hour == 6 and "delta_pp" in row and "start_soc" in row and "excess_kwh" not in row:
+        gain = max(0, row["actual"] - max(row["start_soc"], row["target"]))
+        row["capacity_kwh"] = capacity
+        row["excess_kwh"] = round(capacity * gain / 100, 4)
+        rate = row.get("low_pln_kwh")
+        if rate is not None:
+            row["excess_pln"] = round(capacity * gain / 100 * rate, 4)
+    if not (at.hour >= 22 or at.hour < 6):
+        return
+    if at.hour == 22 and at.minute < 5:
+        row.setdefault("low_pln_kwh", price)
+    power = data.get("battery_p")
+    if power is None or power >= 0:
+        return
+    window = "22-24" if at.hour >= 22 else "00-06"
+    clock = at.strftime("%H:%M")
+    active = [(base, p) for base, (_, p) in periods.items()
+              if p.get("enabled") and p.get("start") and p.get("end")
+              and p["start"] <= clock <= p["end"] and not p.get("invalid_or_missing")]
+    base, period = active[0] if len(active) == 1 else (None, {})
+    limit = period.get("limit_percent")
+    part = row.setdefault(window, {"samples": 0, "mean_kw": 0, "max_kw": 0,
+                                  "first": clock, "first_limit_pct": limit})
+    n = part["samples"]
+    part.update(samples=n + 1, last=clock, mean_kw=round((part["mean_kw"] * n - power) / (n + 1), 6),
+                max_kw=max(part["max_kw"], -power), last_limit_pct=limit,
+                limit_register=base + 3 if base is not None else None)
+    if limit != part["first_limit_pct"]:
+        part["limit_changed"] = True

@@ -62,6 +62,7 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self._slow_at = 0.0
         self._bus = asyncio.Lock()
         self.last_success = None
+        self.battery_raw = {}
         self.rtc_sample = None
         self.clock = {}
         self.mode_history = []
@@ -202,6 +203,7 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             result = {**self._slow_values, **values}
             for key in self.unsupported:
                 result[key] = None
+            self.battery_raw = {str(a): words.get(a) for a in (30254, 30255, 30258, 30259, 32005, 32006)}
             self.last_success = dt_util.utcnow()
             minute = int(self.last_success.timestamp() // 60)
             if minute != self.history_minute:
@@ -306,6 +308,8 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             try:
                 if not self.last_update_success or not 2019 <= now.year <= 2099:
                     raise HomeAssistantError("Falownik niedostępny lub rok HA poza zakresem 2019–2099")
+                info.update(before=dict(self.clock or {}),
+                            before_sample=self.rtc_sample.isoformat() if self.rtc_sample else None)
                 info["stage"] = "FC16 20000–20002"
                 sent = time.monotonic()
                 await self.client.write_clock(now)
@@ -326,10 +330,13 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
                         elapsed_s=round(sampled.timestamp() - now.timestamp(), 3),
                         read_ms=round((received - started) * 1000, 1),
                         since_write_ms=round((received - sent) * 1000, 1),
+                        raw_words=values, inverter_date=snapshot.get("date"),
                         inverter_time=snapshot.get("time"),
                         offset_s=snapshot.get("offset") if snapshot else None))
                     if snapshot and abs(snapshot["offset"]) <= 3:
                         break
+                info["verification"] = "invalid_clock" if not snapshot else (
+                    "confirmed" if abs(snapshot["offset"]) <= 3 else "outside_tolerance")
                 if not snapshot:
                     raise HomeAssistantError("Nieprawidłowa data w odczycie kontrolnym")
                 self.rtc_sample = sampled
@@ -339,6 +346,9 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
                     data[self._register_by_address[address].key] = raw
                 self.data = data
                 info["offset_s"] = snapshot["offset"]
+                prior = info["before"].get("offset")
+                if prior is not None:
+                    info["offset_change_s"] = snapshot["offset"] - prior
                 if abs(snapshot["offset"]) > 3:
                     raise HomeAssistantError(f"Odchylenie po kontroli: {snapshot['offset']} s")
                 info.update(status="OK", last_success=sampled.isoformat())

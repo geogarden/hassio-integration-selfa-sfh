@@ -46,6 +46,7 @@
           "pse_enabled": "Pobieraj ceny RCE z PSE (internet, tylko obserwacja)",
           "energa_prices": "Użyj cen poboru Energa My Meter",
           "gross_high": "Szczyt brutto z dystrybucją (zł/kWh)",
+          "audit_capacity": "Pojemność magazynu do oceny kosztu nocnego (kWh)",
           "gross_low": "Poza szczytem brutto z dystrybucją (zł/kWh)",
           "active_high": "Energia czynna brutto w szczycie (zł/kWh)",
           "active_low": "Energia czynna brutto poza szczytem (zł/kWh)",

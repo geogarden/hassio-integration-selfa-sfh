@@ -44,10 +44,15 @@ class SelfahybridModbusClient:
         self._last_request = 0.0
         self._minutes = deque()
         self._totals = Counter()
+        self._cooldown = 0
 
     def _trim(self, minute):
         while self._minutes and self._minutes[0][0] <= minute - 1440:
-            self._totals.subtract(self._minutes.popleft()[1])
+            expired = self._minutes.popleft()[1]
+            self._totals.subtract(expired)
+            for key in expired:
+                if not self._totals[key]:
+                    del self._totals[key]
 
     def snapshot(self):
         self._trim(int(time.time() // 60))
@@ -81,7 +86,14 @@ class SelfahybridModbusClient:
         ok = counts["ok"]
         errors = counts["transport"] + counts["exception"]
         attempts = ok + errors
-        return dict(quality=round(100 * ok / attempts, 3) if attempts else None,
+        blocks = {}
+        for key, n in counts.items():
+            if key.startswith("block/") and n:
+                _, span, kind = key.split("/")
+                blocks.setdefault(span, {})[kind] = n
+        return dict(retries=counts["retry"], failed_reads=counts["failed_read"],
+                    block_errors=blocks, delay_ms=round(self.request_delay * 1000),
+                    quality=round(100 * ok / attempts, 3) if attempts else None,
                     latency=round(counts["ms"] / ok, 2) if ok else None,
                     failures=errors, attempts=attempts, transport=counts["transport"],
                     exceptions=counts["exception"], recovered=counts["recovered"])
@@ -126,7 +138,12 @@ class SelfahybridModbusClient:
 
     async def _exchange(self, method: str, **kwargs):
         await self._connect()
-        delay = self.request_delay - (time.monotonic() - self._last_request)
+        # Leave extra turnaround time on reads immediately after a transport error.
+        quiet = self.request_delay
+        if method == "read_holding_registers" and self._cooldown:
+            quiet = max(quiet, 0.35)
+            self._cooldown -= 1
+        delay = quiet - (time.monotonic() - self._last_request)
         if delay > 0:
             await asyncio.sleep(delay)
         self._sent_at = time.monotonic()
@@ -152,24 +169,36 @@ class SelfahybridModbusClient:
         return response
 
     async def _read(self, address, count):
+        span = str(address) if count == 1 else f"{address}-{address + count - 1}"
         for attempt in range(2):
+            if attempt:
+                self._record("retry")
+                self._record(f"block/{span}/retry")
             try:
                 response = await self._exchange("read_holding_registers", address=address, count=count)
                 if len(response.registers) != count:
                     raise SelfaConnectionError(f"Short response at {address}")
-            except SelfaRegisterError:
+            except SelfaRegisterError as err:
                 self._record("exception")
+                self._record(f"block/{span}/exception_{err.code}")
+                self._record("failed_read")
                 raise
-            except SelfaConnectionError:
+            except SelfaConnectionError as err:
                 self._record("transport")
+                cause = type(err.__cause__).__name__ if err.__cause__ else "transport"
+                self._record(f"block/{span}/{cause}")
+                self._cooldown = 3
                 self._close()
                 if attempt:
+                    self._record("failed_read")
+                    self._record(f"block/{span}/exhausted")
                     raise
                 await asyncio.sleep(0.25)
             else:
                 self._record("ok")
                 if attempt:
                     self._record("recovered")
+                    self._record(f"block/{span}/recovered")
                 return list(response.registers)
 
     async def read_registers(self, address: int, count: int) -> list[int]:

@@ -10,6 +10,8 @@ async def async_get_config_entry_diagnostics(hass, entry):
     return {
         "rce_month": book.get("month"),
         "rce_export_hours": book.get("valuation", []),
+        "forecast_history": coordinator.observation.archive,
+        "battery_raw": coordinator.battery_raw,
         "charging_history": db.get("nights", {}),
         "mode_history": coordinator.mode_history,
         "modbus": coordinator.client.diagnostics(),
