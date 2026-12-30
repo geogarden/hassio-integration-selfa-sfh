@@ -29,8 +29,8 @@ from .modbus_client import (
     SelfahybridModbusClient,
     SelfaRegisterError,
 )
-from .registers import Register, decode_value, read_blocks
 from .probe import FIELDS, describe
+from .registers import Register, decode_value, read_blocks
 from .sfh_diag import PERIOD_BASES, clock_snapshot, period_snapshot
 from .tou_audit import capture
 
