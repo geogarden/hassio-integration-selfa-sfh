@@ -211,6 +211,7 @@ class ChartSensor(SelfaEntity, SensorEntity):
 
 BUS_UNITS = {"quality": "%", "latency": "ms", "failures": None, "retries": None, "failed_reads": None}
 DIAGNOSTICS = {
+    "audit": "Diagnostyka limitów i ładowania TOU",
     "retries": "Modbus – ponowienia odczytu 24 h",
     "failed_reads": "Modbus – odczyty zakończone błędem 24 h",
     "battery_check": "Dyness – moc raportowana minus U × I",
@@ -254,6 +255,8 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
             return battery_check(c.data or {})["delta_w"]
         if self.item == "modes":
             return c.last_mode or "Brak danych"
+        if self.item == "audit":
+            return len(c.tou_samples)
         if self.item == "sync_status":
             return c.sync_info.get("status", "Brak prób")
         if self.item == "sync_last":
@@ -277,6 +280,15 @@ class SfhDiagnostic(SelfaEntity, SensorEntity):
         c = self.coordinator
         if self.item == "sync_status":
             attrs.update(c.sync_info)
+        if self.item == "audit":
+            attrs.update(limit_probe=getattr(c, "limit_probe", None),
+                         rtc_current=c.clock, clock_check=c.sync_info,
+                         tou_samples=list(c.tou_samples)[-3:],
+                         tou_blocks_cached={str(k): v[1] for k, v in c.periods.items()},
+                         control_checks={"50210": {"raw": c.control_raw(50210),
+                                                   "service_enabled": c.service_controls},
+                                         "50009": {"raw": c.control_raw(50009),
+                                                   "power_limit_configured": c.power_limit > 0}})
         if self.item == "modes":
             attrs["history"] = c.mode_history
             stats = c.client.diagnostics()

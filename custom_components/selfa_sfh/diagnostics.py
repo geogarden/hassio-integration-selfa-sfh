@@ -8,6 +8,16 @@ async def async_get_config_entry_diagnostics(hass, entry):
     db = coordinator.observation.db
     book = db.get("billing", {})
     return {
+        "limit_probe": getattr(coordinator, "limit_probe", None),
+        "tou_blocks_cached": dict(coordinator.periods),
+        "tou_samples": list(coordinator.tou_samples),
+        "rtc_current": coordinator.clock,
+        "control_checks": {
+            "50210": {"service_enabled": coordinator.service_controls,
+                      "raw": coordinator.control_raw(50210)},
+            "50009": {"power_limit_configured": coordinator.power_limit > 0,
+                      "raw": coordinator.control_raw(50009)},
+        },
         "rce_month": book.get("month"),
         "rce_export_hours": book.get("valuation", []),
         "forecast_history": coordinator.observation.archive,

@@ -150,7 +150,7 @@ class SelfahybridModbusClient:
         async with self._lock:
             self._close()
 
-    async def _exchange(self, method: str, **kwargs):
+    async def _exchange(self, method: str, *, before_send=None, **kwargs):
         await self._connect()
         # Leave extra turnaround time on reads immediately after a transport error.
         quiet = self.request_delay
@@ -160,6 +160,8 @@ class SelfahybridModbusClient:
         delay = quiet - (time.monotonic() - self._last_request)
         if delay > 0:
             await asyncio.sleep(delay)
+        if before_send is not None:
+            before_send()
         self._sent_at = time.monotonic()
         try:
             async with asyncio.timeout(self.timeout + 1):
@@ -255,13 +257,26 @@ class SelfahybridModbusClient:
         async with self._lock:
             await self._exchange("write_register", address=address, value=value)
 
-    async def write_clock(self, now):
+    async def write_clock(self, now, trace=None, auto_guard=None):
         """One FC16 request restricted to the three RTC words. Never retry as FC06."""
         if not 2019 <= now.year <= 2099:
             raise ValueError("RTC supports years 2019–2099")
         values = [((now.year % 100) << 8) | now.month,
                   (now.day << 8) | now.hour, (now.minute << 8) | now.second]
+        def check_window():
+            if trace is None:
+                return
+            if auto_guard and not auto_guard():
+                raise SelfaConnectionError("Anulowano automatyczny zapis RTC")
+            stamp = time.time()
+            if now.second or not 0 <= stamp - int(now.timestamp()) < 1:
+                trace["verification"] = "missed_window"
+                raise SelfaConnectionError("Minięto początek minuty przed wysłaniem RTC")
+            trace.update(write_words=list(values), send_epoch_s=stamp,
+                         send_ms_into_minute=round((stamp % 60) * 1000, 1))
+
         async with self._lock:
-            ack = await self._exchange("write_registers", address=20000, values=values)
+            ack = await self._exchange("write_registers", address=20000, values=values,
+                                       before_send=check_window)
             if getattr(ack, "address", None) != 20000 or getattr(ack, "count", None) != 3:
                 raise SelfaConnectionError("Unexpected FC16 acknowledgement")

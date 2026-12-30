@@ -17,7 +17,7 @@ from .observation import FLAGS
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([G12wSwitch(entry.runtime_data)])
+    async_add_entities([G12wSwitch(entry.runtime_data), AutoClock(entry.runtime_data)])
     async_add_entities(PlanSwitch(entry.runtime_data, key) for key in FLAGS)
     async_add_entities(SelfaSwitch(entry.runtime_data, c.key) for c in CONTROLS if c.kind == "switch")
 
@@ -140,3 +140,59 @@ class PlanSwitch(SelfaEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs):
         await self.coordinator.observation.set_flag(self.flag, False)
+
+
+class AutoClock(SelfaEntity, SwitchEntity, RestoreEntity):
+    _attr_name = "Automatyczna synchronizacja zegara"
+    _attr_icon = "mdi:clock-check-outline"
+    _attr_is_on = False
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator, "auto_rtc")
+        self._attr_translation_key = None
+        self.previous = None
+        self.busy = False
+
+    @property
+    def available(self):
+        return True
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        old = await self.async_get_last_state()
+        self._attr_is_on = bool(old and old.state == "on")
+        self.async_on_remove(async_track_time_interval(
+            self.hass, self._tick, timedelta(minutes=1)))
+
+    async def async_will_remove_from_hass(self):
+        self._attr_is_on = False
+        await super().async_will_remove_from_hass()
+
+    async def async_turn_on(self, **kwargs):
+        self._attr_is_on = True
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs):
+        self._attr_is_on = False
+        self.previous = None
+        self.async_write_ha_state()
+
+    async def _tick(self, now):
+        from homeassistant.exceptions import HomeAssistantError
+        c = self.coordinator
+        if self.busy or not self._attr_is_on or c._rtc_lock.locked():
+            self.previous = None
+            return
+        drift = c.auto_drift()
+        prior = self.previous
+        self.previous = (c.rtc_sample, drift) if drift else None
+        if not prior or not drift or prior[1] * drift <= 0 or prior[0] == c.rtc_sample:
+            return
+        self.previous = None
+        self.busy = True
+        try:
+            await c.async_sync_clock(auto_guard=lambda: self._attr_is_on and c.auto_drift() * drift > 0)
+        except HomeAssistantError as exc:
+            _LOGGER.warning("Automatyczna synchronizacja RTC: %s", exc)
+        finally:
+            self.busy = False

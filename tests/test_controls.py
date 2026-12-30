@@ -1,6 +1,7 @@
 """Confirmed writes against a local Modbus server; no physical inverter."""
 import asyncio
 from datetime import UTC, datetime, time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -130,29 +131,50 @@ async def test_clock_confirmed_and_no_automatic_sync(hass, gateway, protocol):
     try:
         assert all(r[0] == 3 for r in gateway.requests)
         gateway.requests.clear()
-        instant = datetime(2026, 12, 27, 19, 12, 33, tzinfo=UTC)
-        with patch("custom_components.selfa_sfh.coordinator.dt_util.now", return_value=instant):
-            await coord.async_sync_clock()
-        assert gateway.requests == [(16, 20000, 3, 247), (3, 10100, 3, 247)]
-        assert [gateway.words[20000 + i] for i in range(3)] == [0x1A0C, 0x1B13, 0x0C21]
+        instant = datetime(2026, 12, 27, 19, 13, 0, tzinfo=UTC)
+        previous = datetime(2026, 12, 27, 19, 12, 33, tzinfo=UTC)
+        elapsed = 0.0
+
+        async def advance(seconds):
+            nonlocal elapsed
+            assert not coord._bus.locked()
+            elapsed += seconds
+
+        async def sync():
+            times = iter([previous, previous])
+            with (
+                patch("custom_components.selfa_sfh.coordinator.dt_util.now",
+                      side_effect=lambda: next(times, instant)),
+                patch("custom_components.selfa_sfh.coordinator.asyncio",
+                      SimpleNamespace(sleep=advance)),
+                patch("custom_components.selfa_sfh.coordinator.time",
+                      SimpleNamespace(monotonic=lambda: elapsed)),
+                patch("custom_components.selfa_sfh.modbus_client.time.time",
+                      return_value=instant.timestamp() + 0.02),
+            ):
+                await coord.async_sync_clock()
+
+        await sync()
+        assert gateway.requests == [(16, 20000, 3, 247)] + [(3, 10100, 3, 247)] * 5
+        assert [gateway.words[20000 + i] for i in range(3)] == [0x1A0C, 0x1B13, 0x0D00]
         assert coord.clock["offset"] == 0
-        assert len(coord.sync_info["checks"]) == 1
+        assert len(coord.sync_info["checks"]) == 5
         assert coord.sync_info["write_ack_ms"] >= 0
-        assert coord.sync_info["checks"][0]["inverter_time"] == "19:12:33"
+        assert coord.sync_info["checks"][0]["inverter_time"] == "19:13:00"
         assert coord.sync_info["status"] == "OK"
         assert coord.sync_info["verification"] == "confirmed"
         assert "before" in coord.sync_info
         gateway.reject_writes = True
         with pytest.raises(HomeAssistantError, match="FC16.*exception 2"):
-            await coord.async_sync_clock()
-        assert len(gateway.requests) == 3
+            await sync()
+        assert len(gateway.requests) == 7
         assert coord.sync_info["status"] == "Błąd"
         assert (await coord.sync_store.async_load())["last_success"] == instant.isoformat()
         gateway.reject_writes = False
         for words in ([0, 0, 0], [0x1301, 0x0100, 0]):
             with patch.object(bus, "read_registers", AsyncMock(return_value=words)):
                 with pytest.raises(HomeAssistantError, match="FC03"):
-                    await coord.async_sync_clock()
+                    await sync()
         assert coord.sync_info["last_success"] == instant.isoformat()
         assert not any(r[0] == 6 for r in gateway.requests)
     finally:

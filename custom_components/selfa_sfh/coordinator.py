@@ -30,7 +30,9 @@ from .modbus_client import (
     SelfaRegisterError,
 )
 from .registers import Register, decode_value, read_blocks
+from .probe import FIELDS, describe
 from .sfh_diag import PERIOD_BASES, clock_snapshot, period_snapshot
+from .tou_audit import capture
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,12 +63,14 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self._slow_values: dict = {}
         self._slow_at = 0.0
         self._bus = asyncio.Lock()
+        self._rtc_lock = asyncio.Lock()
         self.last_success = None
         self.battery_raw = {}
         self.rtc_sample = None
         self.clock = {}
         self.mode_history = []
         self.history_store = Store(hass, 1, f"{DOMAIN}.communication.{entry.entry_id}")
+        self.tou_samples = []
         self.history_minute = None
         self.last_mode = None
         self.sync_store = Store(hass, 1, f"{DOMAIN}.clock.{entry.entry_id}")
@@ -80,11 +84,12 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         self.ems_controls = bool(options.get("ems_controls", False))
 
     def history_snapshot(self):
-        return {"minutes": self.client.snapshot(), "history": self.mode_history,
+        return {"tou_samples": list(self.tou_samples), "minutes": self.client.snapshot(), "history": self.mode_history,
                 "mode_events": dict(self.client.mode_events)}
 
     async def restore_history(self):
         saved = await self.history_store.async_load() or {}
+        self.tou_samples = saved.get("tou_samples", [])[-1500:]
         self.mode_history = saved.get("history", [])[-50:]
         self.client.restore(saved.get("minutes", []))
         self.client.mode_events = dict(saved.get("mode_events", {}))
@@ -211,6 +216,7 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
             self.last_success = dt_util.utcnow()
             minute = int(self.last_success.timestamp() // 60)
             if minute != self.history_minute:
+                capture(self.tou_samples, dt_util.now(), result, self.clock, time.monotonic() - self._slow_at)
                 self.history_minute = minute
                 self.history_store.async_delay_save(self.history_snapshot, 5)
             return result
@@ -304,41 +310,126 @@ class SelfahybridCoordinator(DataUpdateCoordinator[dict]):
         except (ValueError, SelfaConnectionError, SelfaRegisterError) as err:
             raise HomeAssistantError(f"Selfa setting was not confirmed: {err}") from err
 
-    async def async_sync_clock(self):
-        """Only the manual clock button calls this method."""
-        async with self._bus:
-            now = dt_util.now()
-            info = {"attempt": now.isoformat(), "last_success": self.sync_info.get("last_success")}
+    async def async_probe_limits(self):
+        if not self.last_update_success or getattr(self, "_probing", False):
+            raise HomeAssistantError("Odczyt trwa lub falownik niedostępny")
+        self._probing = True
+        report = {"started": dt_util.now().isoformat(), "verified": False}
+        self.limit_probe = report
+        try:
+            for address, count, label, divisor in FIELDS:
+                item = report[str(address)] = {"candidate": label}
+                try:
+                    async with self._bus:
+                        words = await self.client.read_registers(address, count)
+                    if len(words) != count:
+                        item["error"] = "short_read"
+                        break
+                    item.update(describe(words, divisor))
+                except SelfaRegisterError:
+                    item["error"] = "register_rejected"
+                except (SelfaConnectionError, OSError):
+                    item["error"] = "transport"
+                    break
+                await asyncio.sleep(0.2)
+            report["finished"] = dt_util.now().isoformat()
+        finally:
+            self._probing = False
+            self.async_update_listeners()
+
+    def auto_drift(self):
+        if not self.active_polling or not self.last_update_success or not self.rtc_sample:
+            return 0
+        stamp = time.time()
+        if not 0 <= stamp - self.rtc_sample.timestamp() <= 90:
+            return 0
+        if stamp - self.sync_info.get("auto_epoch", 0) < 86400:
+            return 0
+        offset = (self.clock or {}).get("offset") or 0
+        return offset if abs(offset) > 10 else 0
+
+    async def async_sync_clock(self, auto_guard=None):
+        if self._rtc_lock.locked():
+            raise HomeAssistantError("Synchronizacja już trwa")
+        async with self._rtc_lock:
+            info = {"last_success": self.sync_info.get("last_success"),
+                    "auto_epoch": self.sync_info.get("auto_epoch", 0),
+                    "trigger": "auto" if auto_guard else "manual"}
             try:
-                if not self.last_update_success or not 2019 <= now.year <= 2099:
-                    raise HomeAssistantError("Falownik niedostępny lub rok HA poza zakresem 2019–2099")
-                info.update(before=dict(self.clock or {}),
-                            before_sample=self.rtc_sample.isoformat() if self.rtc_sample else None)
-                info["stage"] = "FC16 20000–20002"
-                sent = time.monotonic()
-                await self.client.write_clock(now)
+                info.update(stage="Oczekiwanie RTC", requested=dt_util.now().isoformat(),
+                            missed_minutes=0)
+                for _ in range(3):
+                    stamp = dt_util.now().timestamp()
+                    target = (int(stamp) // 60 + 1) * 60
+                    await asyncio.sleep(target - stamp + 0.02)
+                    async with self._bus:
+                        if not self.active_polling or (auto_guard and not auto_guard()):
+                            info.update(status="Anulowano", verification="cancelled")
+                            return
+                        now = dt_util.now()
+                        if not self.last_update_success or not 2019 <= now.year <= 2099:
+                            raise HomeAssistantError("Falownik niedostępny lub błędny rok HA")
+                        if now.second or int(now.timestamp()) != target:
+                            info["missed_minutes"] += 1
+                            continue
+                        info.update(attempt=now.isoformat(), before=dict(self.clock or {}),
+                                    before_sample=self.rtc_sample.isoformat() if self.rtc_sample else None)
+                        info["stage"] = "FC16 20000–20002"
+                        sent = time.monotonic()
+                        if auto_guard:
+                            info["auto_epoch"] = now.timestamp()
+                        await self.client.write_clock(now, info, auto_guard)
+                        break
+                else:
+                    info["verification"] = "missed_window"
+                    raise HomeAssistantError("Magistrala zajęta na początku minuty. Bez zapisu.")
                 info["write_ack_ms"] = round((time.monotonic() - sent) * 1000, 1)
                 info["tolerance_s"] = 3
                 info["stage"] = "FC03 10100–10102"
                 info["checks"] = []
-                for attempt in range(2):
-                    if attempt:
-                        await asyncio.sleep(1)
-                    started = time.monotonic()
-                    values = await self.client.read_registers(10100, 3)
+                ack = time.monotonic()
+                deadlines = (0, 1, 5, 15, 30)
+                last_read = None
+                for index, delay in enumerate(deadlines):
+                    due = ack + delay
+                    if last_read is not None and delay == 30:
+                        due = max(due, last_read + 1)
+                    await asyncio.sleep(max(0, due - time.monotonic()))
+                    if not self.active_polling:
+                        info.update(status="Przerwano", verification="unloaded")
+                        return
+                    try:
+                        async with self._bus:
+                            started = time.monotonic()
+                            if delay != 30 and (
+                                started >= ack + deadlines[index + 1] or
+                                (last_read is not None and started - last_read < 0.8)
+                            ):
+                                info["checks"].append(dict(planned_s=delay, skipped=True,
+                                    actual_s=round(started - ack, 3)))
+                                continue
+                            last_read = started
+                            values = await self.client.read_registers(10100, 3)
+                    except (SelfaConnectionError, SelfaRegisterError, OSError) as exc:
+                        info["checks"].append(dict(at=dt_util.now().isoformat(),
+                            planned_s=delay, error=type(exc).__name__))
+                        if delay == 30 or isinstance(exc, SelfaRegisterError):
+                            info["verification"] = "register_error" if isinstance(
+                                exc, SelfaRegisterError) else "transport_error"
+                            raise
+                        continue
                     received = time.monotonic()
                     sampled = dt_util.now()
                     words = dict(enumerate(values, 10100))
                     snapshot = clock_snapshot(words, sampled)
-                    info["checks"].append(dict(at=sampled.isoformat(),
+                    info["checks"].append(dict(at=sampled.isoformat(), planned_s=delay,
+                        actual_s=round(started - ack, 3),
                         elapsed_s=round(sampled.timestamp() - now.timestamp(), 3),
                         read_ms=round((received - started) * 1000, 1),
                         since_write_ms=round((received - sent) * 1000, 1),
                         raw_words=values, inverter_date=snapshot.get("date"),
                         inverter_time=snapshot.get("time"),
                         offset_s=snapshot.get("offset") if snapshot else None))
-                    if snapshot and abs(snapshot["offset"]) <= 3:
-                        break
                 info["verification"] = "invalid_clock" if not snapshot else (
                     "confirmed" if abs(snapshot["offset"]) <= 3 else "outside_tolerance")
                 if not snapshot:

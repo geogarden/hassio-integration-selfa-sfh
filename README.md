@@ -1,40 +1,23 @@
-# Selfa SFH — Home Assistant przez bramkę RS485
+# SELFA SFH 2.6.6 dla Home Assistant
 
-<img src="custom_components/selfa_sfh/brand/icon.png" alt="Selfa SFH" width="96">
+Integracja łączy Home Assistant z falownikiem przez bramkę RS485. Pokazuje produkcję PV, przepływy energii, obciążenie BACKUP, stan magazynu i dane BMS. Pozwala porównać harmonogram TOU z rzeczywistą mocą baterii oraz sprawdzić jakość komunikacji Modbus.
 
-Wersja **2.5.2**. Bezpośrednie połączenie z falownikiem Selfa SFH przez
-bramkę Ethernet/Wi-Fi ↔ RS485. ESPHome nie jest potrzebne.
+## Zegar falownika
 
-```mermaid
-flowchart LR
-  HA[Home Assistant] <-->|TCP lub RTU przez TCP| GW[Bramka RS485]
-  GW <-->|Modbus RTU| SFH[Selfa SFH]
-```
+Przycisk synchronizacji wykonuje pojedynczy zapis czasu Home Assistant na początku minuty. Integracja czeka bez zajmowania magistrali. Jeśli magistrala jest zajęta, sprawdza maksymalnie trzy kolejne początki minut. Po potwierdzeniu zapisu kontroluje zegar od razu oraz po około 1, 5, 15 i 30 sekundach. O wyniku decyduje ostatnia kontrola z tolerancją 3 sekund. Spóźnione kontrole pośrednie mogą zostać pominięte.
 
-## Co zawiera
+**Automatyczna synchronizacja zegara** jest domyślnie wyłączona. Włączenie przełącznika zezwala na zapis RTC niezależnie od trybu obserwacji planera. Sprawdź najpierw czas i strefę czasową Home Assistant. Integracja co minutę sprawdza odchylenie. Dwa różne odczyty z ostatnich 90 sekund muszą kolejno przekroczyć 10 sekund w tym samym kierunku. Przed zapisem ponownie sprawdza warunki. Kolejną automatyczną próbę ogranicza odstęp 24 godzin. Ręczna synchronizacja pozostaje dostępna.
 
-- 100 pozycji tabeli odczytowej z dostarczonego `SFH-modbus.pdf`, w tym dane PV,
-  wszystkie fazy sieci i backup, moce, energie, temperatury, baterię i pełne dane BMS.
-- 75 dodatkowych rejestrów ustawień do podglądu oraz stany dwóch przełączników:
-  razem **177 adresów logicznych**. Rejestry 32-bitowe zajmują po dwa słowa.
-- 179 sensorów (177 wartości rejestrów + opis trybu pracy i kierunku baterii),
-  dwa przełączniki, diagnostyka połączenia i przycisk ponowienia brakujących odczytów.
-- Prawdziwe ramki **RTU przez TCP** dla transparentnych serwerów szeregowych,
-  standardowy **Modbus TCP** dla bramek konwertujących protokół oraz kompatybilność UDP.
-- Konfiguracja przez interfejs HA, zmiana IP/portu bez usuwania integracji,
-  osobne częstotliwości odczytu danych i ustawień.
-- Karta `custom:selfa-card`, ładowana automatycznie jak w integracji Wanas:
-  schemat PV u góry / sieć po lewej / bateria po prawej / falownik pośrodku / dom na dole,
-  animowane przepływy, osobny odczyt backup, dane PV1/PV2, baterii, dzienne i fazowe.
-  Arial, duże wartości, obsługa polskiego i angielskiego.
-- Grupowanie tylko udokumentowanych, sąsiadujących rejestrów, blokada wspólnych
-  operacji RS485, przerwy między zapytaniami i ponowne połączenie po awarii.
-- Nieobsługiwany opcjonalny rejestr nie blokuje pozostałych odczytów. Jest
-  pomijany do ponowienia przyciskiem „Ponów brakujące odczyty” lub przeładowania integracji.
+## Ładowanie i diagnostyka
 
-## Instalacja przez HACS
+- W encji **Diagnostyka limitów i ładowania TOU** stan oznacza liczbę próbek w pamięci. Atrybuty zawierają trzy ostatnie próbki, sześć bloków TOU z pamięci podręcznej, wyniki kontroli RTC, ograniczenia sterowania i ostatni test limitów. Można je odczytać szablonem HA, także przez MCP z dostępem do szablonów.
+- Plik diagnostyczny zawiera do 1500 próbek. Integracja przywraca zapisaną historię po restarcie. Próbki trafiają do historii zwykle raz na minutę. Dopasowanie okresu według zegara HA nie potwierdza wykonania polecenia przez falownik.
+- Opcjonalny przycisk **Diagnostyka limitów i TOU (odczyt)** jest domyślnie ukryty jako wyłączona encja. Po włączeniu i naciśnięciu odczytuje 50012, 50015, 50017 i 50018. Znaczenie i skale tych pól zależą od oprogramowania falownika. Wartość 65535 pozostaje bez przeliczenia. Wynik nie służy do sterowania.
+- Wykresy i plan ładowania korzystają z danych instalacji. Zalecany SOC i szacowane koszty zależą od dostępności historii i konfiguracji taryfy.
 
-1. HACS → menu → **Niestandardowe repozytoria**.
+## Instalacja przez Marketplace (HACS)
+
+1. Marketplace (HACS) → menu → **Niestandardowe repozytoria**.
 2. Dodaj `https://github.com/geogarden/hassio-integration-selfa-sfh`, kategoria **Integracja**.
 3. Pobierz **Selfa SFH** i uruchom ponownie Home Assistant.
 4. Ustawienia → Urządzenia i usługi → Dodaj integrację → **Selfa SFH**.
